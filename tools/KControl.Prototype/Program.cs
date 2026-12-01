@@ -1,20 +1,16 @@
-﻿// KControl · Prototipo de consola — Fase 1 (Detección)
+﻿// KControl · Prototipo de consola (Fases 1–3)
 //
-// Lista los teclados que ve Interception e imprime en tiempo real "Teclado X presionó Y".
-// NO bloquea nada: toda tecla se reenvía a Windows tal cual.
-//
-// Arquitectura (la misma que tendrá la app final):
-//   [hilo de input, prioridad alta]  --TryWrite-->  [canal]  --lee-->  [hilo principal: consola]
-// El hilo de input solo copia un struct al canal y reenvía la tecla; NUNCA escribe en consola,
-// porque Console.WriteLine es lentísimo (milisegundos) y bloquearía las teclas mientras tanto.
+// Uso:
+//   dotnet run --project tools/KControl.Prototype            → menú
+//   dotnet run --project tools/KControl.Prototype -- detect  → Fase 1: detección
+//   dotnet run --project tools/KControl.Prototype -- block   → Fase 2: bloqueo + pánico
 
 using System.Text;
-using System.Threading.Channels;
-using KControl.Core.Input;
 using KControl.Input.Interception;
+using KControl.Prototype;
 
 Console.OutputEncoding = Encoding.UTF8;
-Console.Title = "KControl · Prototipo (Fase 1: detección)";
+Console.Title = "KControl · Prototipo";
 
 InterceptionInputSource source;
 try
@@ -23,28 +19,17 @@ try
 }
 catch (InterceptionNotAvailableException ex)
 {
-    WriteColor(ConsoleColor.Red, $"✖ {ex.Message}");
+    ConsoleUi.WriteLine(ConsoleColor.Red, $"✖ {ex.Message}");
     return 1;
 }
 
+// `using` garantiza Dispose() al salir (incluso con excepción): se quita el filtro y se liberan los teclados.
 using (source)
 {
     var keyboards = source.GetKeyboards();
-    Console.WriteLine($"Teclados detectados por Interception: {keyboards.Count}");
-    foreach (var kb in keyboards)
-    {
-        WriteColor(ColorFor(kb.DeviceId), $"  Teclado {kb.DeviceId}: {kb.HardwareId}");
-    }
-    Console.WriteLine();
-    Console.WriteLine("Presiona teclas en cualquier teclado. Ctrl+C para salir.");
-    Console.WriteLine(new string('─', 60));
+    ConsoleUi.PrintKeyboards(keyboards);
 
-    // Canal sin límite, 1 escritor (hilo de input) y 1 lector (este hilo): la variante más rápida.
-    var channel = Channel.CreateUnbounded<KeyEvent>(new UnboundedChannelOptions
-    {
-        SingleReader = true,
-        SingleWriter = true,
-    });
+    var mode = args.Length > 0 ? args[0].ToLowerInvariant() : AskMode();
 
     using var cts = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) =>
@@ -53,63 +38,40 @@ using (source)
         cts.Cancel();
     };
 
-    // Este lambda corre en el hilo de input. Solo encola y deja pasar la tecla.
-    source.Start((in KeyEvent e) =>
+    switch (mode)
     {
-        channel.Writer.TryWrite(e);
-        return InputDecision.Pass;
-    });
+        case "1" or "detect":
+            Console.Title = "KControl · Fase 1: detección";
+            await DetectMode.RunAsync(source, cts.Token);
+            break;
 
-    // Para no imprimir la auto-repetición (mantener una tecla pulsada genera "presionó" sin parar).
-    var held = new HashSet<(int Device, ushort Key)>();
+        case "2" or "block":
+            Console.Title = "KControl · Fase 2: bloqueo";
+            await BlockMode.RunAsync(source, keyboards, cts.Token);
+            break;
 
-    try
-    {
-        await foreach (var e in channel.Reader.ReadAllAsync(cts.Token))
-        {
-            var key = (e.DeviceId, e.KeyCode);
-            var name = KeyCodes.GetName(e.KeyCode);
-
-            if (e.IsKeyDown)
-            {
-                if (!held.Add(key)) continue; // repetición
-                WriteColor(ColorFor(e.DeviceId), $"Teclado {e.DeviceId} presionó {name}");
-            }
-            else
-            {
-                held.Remove(key);
-                WriteColor(ConsoleColor.DarkGray, $"Teclado {e.DeviceId} soltó {name}");
-            }
-        }
-    }
-    catch (OperationCanceledException)
-    {
-        // Ctrl+C
+        default:
+            ConsoleUi.WriteLine(ConsoleColor.Red, $"Modo desconocido: {mode}");
+            return 2;
     }
 
     if (source.LastHandlerError is { } error)
     {
-        WriteColor(ConsoleColor.Yellow, $"Aviso: el handler falló al menos una vez: {error.Message}");
+        ConsoleUi.WriteLine(ConsoleColor.Yellow, $"Aviso: el handler falló al menos una vez: {error.Message}");
     }
 }
 
 Console.WriteLine("Captura detenida. Teclados liberados.");
 return 0;
 
-static ConsoleColor ColorFor(int deviceId) => (deviceId % 6) switch
+static string AskMode()
 {
-    1 => ConsoleColor.Cyan,
-    2 => ConsoleColor.Magenta,
-    3 => ConsoleColor.Green,
-    4 => ConsoleColor.Yellow,
-    5 => ConsoleColor.Blue,
-    _ => ConsoleColor.White,
-};
-
-static void WriteColor(ConsoleColor color, string text)
-{
-    var previous = Console.ForegroundColor;
-    Console.ForegroundColor = color;
-    Console.WriteLine(text);
-    Console.ForegroundColor = previous;
+    Console.WriteLine("¿Qué quieres probar?");
+    Console.WriteLine("  1) Detectar teclas (Fase 1)");
+    Console.WriteLine("  2) Bloquear un teclado + tecla de pánico (Fase 2)");
+    Console.Write("> ");
+    var key = Console.ReadKey(intercept: true).KeyChar.ToString();
+    Console.WriteLine(key);
+    Console.WriteLine();
+    return key;
 }

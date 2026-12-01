@@ -56,21 +56,23 @@ Reglas de dependencias:
 
 ## Fases del proyecto
 
-- [ ] **Fase 0 · Preparación**: repo Git, solución con la estructura de arriba, drivers instalados. *(Repo + solución hechos; faltan los drivers.)*
-- [ ] **Fase 1 · Detección**: prototipo de consola que liste los teclados y muestre `Teclado X presionó Y`. *(Código hecho; falta probarlo con el driver instalado.)*
-- [ ] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo.
+- [x] **Fase 0 · Preparación**: repo Git, solución con la estructura de arriba, drivers instalados. *(Interception instalado; ViGEmBus pendiente para la Fase 3.)*
+- [x] **Fase 1 · Detección**: prototipo de consola que liste los teclados y muestre `Teclado X presionó Y`. *(Confirmado por el usuario: notebook = Teclado 1, USB = Teclado 5.)*
+- [ ] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo. *(Código hecho: `KeyBlocker` + `PanicKeyDetector` en Core, modo `block` en el prototipo; falta prueba del usuario.)*
 - [ ] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real.
 - [ ] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable.
 - [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar.
 - [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión.
 - [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
 
-**Fase actual: Fase 1 (pendiente de prueba con Interception instalado).**
+**Fase actual: Fase 2 (pendiente de prueba del usuario).**
 
 Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
 - Las teclas viajan como `struct KeyEvent` (sin asignaciones en el camino caliente); el handler recibe `in KeyEvent` y devuelve `Pass`/`Block`.
 - El hilo de input reenvía la tecla ante cualquier excepción del handler y quita el filtro en `finally`.
+- Bloqueo sin teclas pegadas: la liberación de una tecla (y su auto-repetición) recibe SIEMPRE la misma decisión que su pulsación (`KeyBlocker`).
+- Pánico = Ctrl+Alt+Esc en un mismo teclado (cualquiera, también el bloqueado); se revisa antes de decidir el bloqueo y el Esc se consume.
 - `0xE02A` / `0xE036` son "FakeShift" (PrintScreen y otras teclas los envían antes de su código real): en la Fase 4 hay que ignorarlos al mapear y al asignar teclas.
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
@@ -110,7 +112,7 @@ Decisiones tomadas:
 
 ## Siguiente tarea para Claude
 
-1. Cuando el usuario confirme que la Fase 1 funciona con el driver real, marcar Fases 0 y 1 como hechas.
-2. Fase 2 · Bloqueo: en el prototipo, bloquear solo las teclas de un teclado elegido (devolver `Block`) y añadir la tecla de pánico que libere todo.
+1. Cuando el usuario confirme la Fase 2 (`dotnet run --project tools/KControl.Prototype -- block`), marcarla como hecha.
+2. Fase 3 · Control virtual: instalar ViGEmBus (ver README), añadir `Nefarius.ViGEm.Client` a Output, implementar `IVirtualController` y un modo `pad` en el prototipo (WASD del teclado bloqueado → D-pad).
 
 Instalación de drivers y verificación: ver `README.md`.
