@@ -75,6 +75,10 @@ public static class KeyCodes
     private static string?[] BuildExtendedNames()
     {
         var n = new string?[256];
+        // "Shift falso": herencia de los teclados de los 80. Algunas teclas (PrintScreen, y flechas/Insert/Supr
+        // cuando hay Shift o NumLock) lo envían antes de su código real. No es una tecla física: habrá que
+        // ignorarlo al mapear.
+        n[0x2A] = "FakeShift"; n[0x36] = "FakeShift";
         n[0x1C] = "NumpadEnter"; n[0x1D] = "RightCtrl"; n[0x35] = "NumpadDivide";
         n[0x37] = "PrintScreen"; n[0x38] = "RightAlt";
         n[0x47] = "Home"; n[0x48] = "Up"; n[0x49] = "PageUp";

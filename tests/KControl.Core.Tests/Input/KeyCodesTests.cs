@@ -37,6 +37,8 @@ public class KeyCodesTests
     [InlineData(0x0058, "F12")]
     [InlineData(0xE01D, "RightCtrl")]
     [InlineData(0xE11D, "Pause")]
+    [InlineData(0xE037, "PrintScreen")]
+    [InlineData(0xE02A, "FakeShift")]   // lo que envía PrintScreen antes de su código real
     public void GetName_KnownKeys(ushort keyCode, string expected)
     {
         Assert.Equal(expected, KeyCodes.GetName(keyCode));

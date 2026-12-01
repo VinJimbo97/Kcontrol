@@ -71,6 +71,8 @@ Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
 - Las teclas viajan como `struct KeyEvent` (sin asignaciones en el camino caliente); el handler recibe `in KeyEvent` y devuelve `Pass`/`Block`.
 - El hilo de input reenvía la tecla ante cualquier excepción del handler y quita el filtro en `finally`.
+- `0xE02A` / `0xE036` son "FakeShift" (PrintScreen y otras teclas los envían antes de su código real): en la Fase 4 hay que ignorarlos al mapear y al asignar teclas.
+- Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
 ## Reglas de rendimiento (muy importante: fighting games = latencia crítica)
 
