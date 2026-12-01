@@ -72,6 +72,7 @@ Decisiones tomadas:
 - Las teclas viajan como `struct KeyEvent` (sin asignaciones en el camino caliente); el handler recibe `in KeyEvent` y devuelve `Pass`/`Block`.
 - El hilo de input reenvía la tecla ante cualquier excepción del handler y quita el filtro en `finally`.
 - Bloqueo sin teclas pegadas: la liberación de una tecla (y su auto-repetición) recibe SIEMPRE la misma decisión que su pulsación (`KeyBlocker`).
+- Atajos de Windows en teclados-mando (pedido por el usuario tras probar Guilty Gear Strive): Ctrl, Alt y Win (izq./der.) nunca se bloquean, y mientras uno está mantenido el teclado vuelve a ser teclado (Alt+F4, Alt+Tab, Win+D, Alt+Enter...). Si un perfil mapea una de esas teclas a un botón, se quita con `KeyBlocker.SetShortcutModifier(key, false)` (en la Fase 4 esto debe salir del perfil). Un atajo no cuenta como "pulsa una tecla para elegir teclado".
 - Pánico = Ctrl+Alt+Esc en un mismo teclado (cualquiera, también el bloqueado); se revisa antes de decidir el bloqueo y el Esc se consume.
 - Mando virtual: estado propio (`ushort` de botones + 2 bytes de gatillos) enviado con `SetButtonsFull` + `SubmitReport`, `AutoSubmitReport = false`. Gatillos tratados como digitales (0/255). Solo mueven el mando las teclas que el `KeyBlocker` bloqueó (pulsación/liberación siempre en pareja).
 - Latencia medida desde que llega la tecla a nuestro proceso (`KeyEvent.Timestamp`) hasta después de `SubmitReport`.

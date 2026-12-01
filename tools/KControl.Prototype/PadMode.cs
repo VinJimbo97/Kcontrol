@@ -92,7 +92,9 @@ internal static class PadMode
             if (device <= 0 || device > MaxDeviceId) return InputDecision.Pass;
 
             // ¿Teclado nuevo? Se une como el siguiente jugador.
-            if (deviceToSlot[device] == 0 && e.IsKeyDown && nextSlot < MaxPads && blocker.Enabled)
+            // Un atajo (Alt+Tab en el teclado de alguien que no juega) NO cuenta como unirse.
+            if (deviceToSlot[device] == 0 && e.IsKeyDown && nextSlot < MaxPads && blocker.Enabled
+                && !blocker.IsShortcutModifier(e.KeyCode) && !blocker.IsShortcutModifierHeld(device))
             {
                 var newSlot = nextSlot++;
                 deviceToSlot[device] = newSlot + 1;
@@ -176,7 +178,9 @@ internal static class PadMode
         ConsoleUi.WriteLine(ConsoleColor.Yellow,
             $"Pulsa una tecla en CADA teclado que quieras usar como mando (hasta {MaxPads}). El orden decide el número de mando.");
         ConsoleUi.WriteLine(ConsoleColor.Yellow,
-            $"Pánico: {PanicKeyDetector.Description} en cualquier teclado. Ctrl+C solo funciona desde un teclado que NO sea mando.");
+            $"Pánico: {PanicKeyDetector.Description} en cualquier teclado. Salir: Ctrl+C.");
+        ConsoleUi.WriteLine(ConsoleColor.Yellow,
+            "Atajos: manteniendo Ctrl, Alt o Win, un teclado-mando vuelve a ser teclado (Alt+Tab, Alt+F4, Win...).");
         Console.WriteLine("Abre joy.cpl (Win+R → joy.cpl) para ver los mandos.");
         ConsoleUi.Separator();
     }

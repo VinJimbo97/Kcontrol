@@ -72,7 +72,10 @@ El prototipo tiene un modo por fase (sin argumento muestra un menú):
 Ejemplo: `dotnet run --project tools/KControl.Prototype -- pad`
 
 **Tecla de pánico: `Ctrl + Alt + Esc`** en cualquier teclado (también el bloqueado) → suelta todo y sale.
-`Ctrl+C` también sale, pero solo desde un teclado no bloqueado.
+`Ctrl+C` también sale.
+
+**Atajos de Windows:** mientras mantienes **Ctrl, Alt o Win** en un teclado bloqueado/mando, ese teclado
+vuelve a ser un teclado normal: `Alt+F4`, `Alt+Tab`, `Win+D`, `Alt+Enter`... funcionan siempre.
 
 Es normal ver **más "teclados" que teclados físicos**: muchos teclados gaming exponen varias
 interfaces de teclado (teclas normales, teclas multimedia, macros...). Pulsa una tecla en cada

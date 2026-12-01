@@ -46,7 +46,9 @@ internal static class BlockMode
             }
 
             // 2. Primera tecla pulsada: elige qué teclado bloquear (como hará la UI en la Fase 5).
-            if (selectedDevice == 0 && e.IsKeyDown)
+            //    Un atajo (Ctrl/Alt/Win o algo pulsado con ellos) no cuenta como elección.
+            if (selectedDevice == 0 && e.IsKeyDown
+                && !blocker.IsShortcutModifier(e.KeyCode) && !blocker.IsShortcutModifierHeld(e.DeviceId))
             {
                 selectedDevice = e.DeviceId;
                 blocker.SetBlocked(selectedDevice, true);
@@ -74,7 +76,8 @@ internal static class BlockMode
                         ConsoleUi.WriteLine(ConsoleColor.Red, $"Teclado {e.DeviceId} BLOQUEADO ({hardwareId}).");
                         Console.WriteLine("Sus teclas ya no llegan a Windows; los demás teclados siguen normales.");
                         Console.WriteLine("Prueba a escribir en el Bloc de notas con los dos teclados.");
-                        ConsoleUi.WriteLine(ConsoleColor.Yellow, $"Pánico: {PanicKeyDetector.Description} en cualquier teclado. Salir: Ctrl+C desde un teclado NO bloqueado.");
+                        ConsoleUi.WriteLine(ConsoleColor.Yellow, $"Pánico: {PanicKeyDetector.Description} en cualquier teclado. Salir: Ctrl+C.");
+                        Console.WriteLine("Atajos: manteniendo Ctrl, Alt o Win, el teclado bloqueado vuelve a ser teclado.");
                         ConsoleUi.Separator();
                         break;
 
