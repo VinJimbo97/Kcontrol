@@ -1,0 +1,61 @@
+KControl — componentes de terceros
+==================================
+
+KControl incluye o usa los siguientes componentes. Gracias a sus autores.
+
+------------------------------------------------------------------------------
+1. Interception (driver y librería interception.dll)
+   https://github.com/oblitum/Interception
+   Copyright (C) 2008-2018 Francisco Lopes da Silva
+
+   Uso NO COMERCIAL: GNU Lesser General Public License v3.0 (LGPL-3.0).
+   Texto completo: Drivers\Interception\LICENSE-LGPL-3.0.txt
+   El uso comercial requiere una licencia del autor.
+
+   interception.dll se distribuye como archivo independiente junto a KControl.exe, sin
+   modificar; puedes reemplazarla por otra versión compatible.
+
+------------------------------------------------------------------------------
+2. ViGEmBus (driver de mandos virtuales)
+   https://github.com/nefarius/ViGEmBus
+   Copyright (c) 2016-2020, Nefarius Software Solutions e.U.
+   BSD 3-Clause License. Texto completo: Drivers\ViGEmBus\LICENSE.txt
+
+------------------------------------------------------------------------------
+3. Nefarius.ViGEm.Client (librería .NET para ViGEmBus)
+   https://github.com/nefarius/ViGEm.NET
+   Copyright (c) Nefarius Software Solutions e.U.
+   Licencia MIT (texto abajo).
+
+------------------------------------------------------------------------------
+4. CommunityToolkit.Mvvm
+   https://github.com/CommunityToolkit/dotnet
+   Copyright (c) .NET Foundation and Contributors
+   Licencia MIT (texto abajo).
+
+------------------------------------------------------------------------------
+5. .NET Runtime y Windows Desktop (WPF, Windows Forms)
+   https://github.com/dotnet/runtime · https://github.com/dotnet/wpf · https://github.com/dotnet/winforms
+   Copyright (c) .NET Foundation and Contributors
+   Licencia MIT (texto abajo).
+
+==============================================================================
+Licencia MIT
+==============================================================================
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

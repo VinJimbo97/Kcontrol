@@ -87,6 +87,27 @@ dotnet run -c Release --project tools/KControl.Bench
 Mide por separado nuestro código y el driver ViGEm (no toca los teclados). En el PC de desarrollo:
 el router tarda ~60 ns por tecla y ViGEm ~12–19 µs de mediana, así que casi toda la latencia es del driver.
 
+## Paquetes: instalador y portable (Fase 7)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build\package.ps1
+```
+
+Genera en `artifacts\`:
+
+| Archivo | Para qué |
+|---|---|
+| `KControl-<versión>-setup.exe` | Instalador: copia la app a Program Files, crea accesos directos, opción «Iniciar con Windows», e **instala los drivers que falten** (ViGEmBus con su asistente; Interception y luego pide reiniciar). |
+| `KControl-<versión>-portable.zip` | Descomprimir donde quieras (también un pendrive) y abrir `KControl.exe`. Los perfiles se guardan en `Data\` junto al .exe. Si falta un driver, la propia app ofrece instalarlo desde `Drivers\`. |
+
+- Ninguno necesita tener .NET instalado (va dentro del .exe: *self-contained single-file*, ~74 MB).
+- `interception.dll` va **aparte**, junto al .exe (lo exige su licencia LGPL-3.0).
+- El script descarga los drivers solo (`build\get-drivers.ps1` → `lib\`), pasa los tests y necesita
+  [Inno Setup 6](https://jrsoftware.org/isinfo.php) para el instalador (`winget install JRSoftware.InnoSetup`;
+  sin él: `-SkipInstaller`).
+- La versión se cambia en `Directory.Build.props` (`<Version>`).
+- **Licencia:** Interception es gratuito solo para uso **no comercial**. Ver `THIRD-PARTY-NOTICES.txt`.
+
 ## Compilar y probar
 
 ```powershell

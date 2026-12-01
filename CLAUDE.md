@@ -62,10 +62,10 @@ Reglas de dependencias:
 - [x] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real. *(Confirmado por el usuario: joy.cpl, 2 teclados → 2 mandos, Guilty Gear Strive vía Steam, atajos de Windows.)*
 - [x] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable. *(Confirmado por el usuario.)*
 - [x] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar. *(Confirmado por el usuario.)*
-- [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión. *(Código hecho: benchmark, warm-up, AggressiveOptimization, power throttling off, prioridad High, tests de 0 asignaciones, `DeviceReconciler` + reconexión en la UI. Falta prueba del usuario: desenchufar/reenchufar.)*
-- [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
+- [x] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión. *(Confirmado por el usuario.)*
+- [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception. *(Hecho `build\package.ps1` → setup.exe (Inno Setup) + portable.zip; portable probado arrancando desde el zip. Falta que el usuario pruebe el instalador.)*
 
-**Fase actual: Fase 6 (pendiente de prueba del usuario).**
+**Fase actual: Fase 7 (pendiente de prueba del instalador por el usuario).**
 
 Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
@@ -100,6 +100,13 @@ Decisiones tomadas:
   - `PowerThrottling` (KControl.Input/Windows): opt-out de EcoQoS para proceso e hilo de input. App: prioridad de proceso High, `GCLatencyMode.SustainedLowLatency`.
   - Tests `HotPathAllocationTests`: `InputRouter.Process`, `KeyBlocker.Process` y `CtrlAltHotkeyDetector.Process` asignan 0 bytes.
   - Desconexión: la UI llama `KControlEngine.CheckDevices()` cada 0,5 s → `DeviceReconciler`. Teclado perdido (o su número ocupado por OTRO HardwareId) → `router.Unassign` (suelta botones) pero el MANDO SIGUE CONECTADO. Reconexión automática solo si es inequívoca: mismo HardwareId, teclado recién aparecido (no estaba en la lista anterior) y un único jugador esperando / un único candidato.
+- Fase 7 · empaquetado:
+  - Versión en `Directory.Build.props` (`<Version>`). `build\package.ps1`: descarga drivers si faltan (`build\get-drivers.ps1` → `lib\`, gitignored), tests, `dotnet publish -p:PublishProfileKControl=true` (self-contained, single-file comprimido, ReadyToRun, win-x64), arma `artifacts\stage\KControl` y genera `KControl-<v>-portable.zip` y `KControl-<v>-setup.exe`.
+  - `interception.dll` con `ExcludeFromSingleFile` (LGPL-3.0: debe poder reemplazarse) → va junto al .exe. Licencias en `THIRD-PARTY-NOTICES.txt` y `Drivers\*\LICENSE*`. Interception = solo uso no comercial.
+  - Portable: archivo marca `KControl.portable` junto al .exe → datos en `Data\` (`AppPaths`). Instalado: `%APPDATA%\KControl`.
+  - App: si falla un driver, panel con estado de cada uno (registro `HKLM\SYSTEM\CurrentControlSet\Services\keyboard` / `ViGEmBus`) y botones que ejecutan `Drivers\...` con `runas` (UAC); «Reiniciar KControl» relanza con `--wait-for-previous`. `--tray` arranca oculto (lo usa «Iniciar con Windows»).
+  - Instalador (`installer\KControl.iss`, Inno Setup 6, español): admin, instala drivers que falten en [Run], `NeedRestart` si instaló Interception, tarea «Iniciar con Windows» (HKCU\...\Run `--tray`), `AppMutex` para detectar la app abierta. No desinstala drivers. Scripts .ps1 SOLO en ASCII; .iss y .txt se copian con BOM (`Copy-TextWithBom`).
+  - Icono: `assets\KControl.ico` generado por `build\make-icon.ps1` (DIB para tamaños pequeños, PNG para 256).
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
 ## Reglas de rendimiento (muy importante: fighting games = latencia crítica)
@@ -138,7 +145,7 @@ Decisiones tomadas:
 
 ## Siguiente tarea para Claude
 
-1. Cuando el usuario confirme la Fase 6 (desenchufar/reenchufar con una tecla pulsada, latencia en Release), marcarla como hecha.
-2. Fase 7 · Empaquetado: instalador que verifique ViGEmBus e Interception (Interception requiere admin + reinicio; su licencia es solo no comercial). Posibles extras: recordar jugador → perfil/HardwareId entre sesiones, arrancar con Windows.
+1. Cuando el usuario confirme la Fase 7 (instalar con el setup.exe, abrir desde el menú Inicio, desinstalar), marcarla como hecha.
+2. Ideas pendientes (no pedidas aún): recordar jugador → perfil/HardwareId entre sesiones; elegir licencia propia de KControl para el repo; firmar el .exe (evita avisos de SmartScreen); GitHub Release con los dos paquetes.
 
 Instalación de drivers y verificación: ver `README.md`.

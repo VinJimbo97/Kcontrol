@@ -6,5 +6,10 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <WarningsAsErrors>nullable</WarningsAsErrors>
+
+    <!-- Versión de la app: la usan el .exe, el instalador y el nombre de los paquetes. -->
+    <Version>1.0.0</Version>
+    <Product>KControl</Product>
+    <Copyright>KControl · uso no comercial (Interception, LGPL-3.0)</Copyright>
   </PropertyGroup>
 </Project>

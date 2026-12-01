@@ -483,3 +483,7 @@ $RECYCLE.BIN/
 
 # Librerías nativas de terceros (se copian a mano, ver README.md)
 lib/interception/
+
+# Drivers descargados por build/get-drivers.ps1 y paquetes generados por build/package.ps1
+lib/vigembus/
+artifacts/

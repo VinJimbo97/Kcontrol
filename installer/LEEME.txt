@@ -1,0 +1,54 @@
+KControl {VERSION} — varios teclados como mandos Xbox 360
+==========================================================
+
+Cada teclado se convierte en un mando distinto: cada jugador usa su propio teclado
+(incluso con las mismas teclas) y el juego ve "Mando 1", "Mando 2"...
+
+
+PRIMEROS PASOS
+--------------
+1. Abre KControl.exe.
+2. Si falta algún driver, la ventana te muestra botones para instalarlo:
+     - ViGEmBus (crea los mandos virtuales):  «Instalar ViGEmBus» y después «Reiniciar KControl».
+     - Interception (distingue los teclados): «Instalar Interception» y después REINICIA EL PC.
+   Al instalar Interception, Windows SmartScreen puede avisar porque su instalador no está
+   firmado: «Más información» → «Ejecutar de todas formas».
+3. Pestaña «Jugadores» → «Asignar teclado» → pulsa una tecla en el teclado de ese jugador.
+4. Abre tu juego: verá un mando Xbox 360 por cada jugador.
+
+
+ATAJOS (en cualquier teclado, también dentro del juego)
+-------------------------------------------------------
+  Ctrl + Alt + F12           Activar / pausar el modo juego (pausado = los teclados vuelven a ser teclados)
+  Ctrl + Alt + Esc           Pánico: suelta todo y pausa
+  Mantener Ctrl, Alt o Win   Un teclado-mando vuelve a ser teclado mientras lo mantienes (Alt+Tab, Alt+F4...)
+
+La X de la ventana la esconde en la bandeja del sistema (junto al reloj).
+Para cerrar del todo: clic derecho en el icono → Salir.
+
+
+DÓNDE SE GUARDAN TUS PERFILES
+-----------------------------
+  Versión portable:   carpeta «Data», junto a KControl.exe (se lleva con la app).
+  Versión instalada:  %APPDATA%\KControl
+
+
+ARCHIVOS
+--------
+  KControl.exe            La aplicación (incluye todo lo necesario de .NET).
+  interception.dll        Librería de Interception. Debe estar junto a KControl.exe.
+  Drivers\                Instaladores de los drivers y sus licencias.
+  THIRD-PARTY-NOTICES.txt Licencias de los componentes de terceros.
+
+
+QUITAR LOS DRIVERS (si algún día lo necesitas)
+----------------------------------------------
+  Interception:  como administrador, «Drivers\Interception\install-interception.exe /uninstall»
+                 y reiniciar el PC.
+  ViGEmBus:      Configuración de Windows → Aplicaciones → «Nefarius Virtual Gamepad Emulation Bus».
+
+
+IMPORTANTE
+----------
+KControl usa el driver Interception, que es gratuito SOLO para uso NO COMERCIAL
+(licencia LGPL-3.0). Ver THIRD-PARTY-NOTICES.txt.

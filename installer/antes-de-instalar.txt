@@ -1,0 +1,14 @@
+KControl convierte cada teclado en un mando Xbox 360 independiente.
+
+Para funcionar necesita dos drivers. El instalador comprueba si ya los tienes e instala los que falten:
+
+  • ViGEmBus — crea los mandos virtuales que ven los juegos.
+    Se abrirá su propio asistente de instalación.
+
+  • Interception — permite saber de qué teclado viene cada tecla.
+    Después de instalarlo hay que REINICIAR EL PC. El instalador te lo pedirá al terminar.
+
+Ninguno de los dos se desinstala al quitar KControl (otros programas pueden usarlos).
+
+Licencia: Interception es gratuito solo para uso NO COMERCIAL (LGPL-3.0).
+Al continuar, aceptas usar KControl solo con fines no comerciales.
