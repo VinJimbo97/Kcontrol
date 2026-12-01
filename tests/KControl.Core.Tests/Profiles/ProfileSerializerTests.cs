@@ -1,0 +1,104 @@
+using KControl.Core.Output;
+using KControl.Core.Profiles;
+
+namespace KControl.Core.Tests.Profiles;
+
+public class ProfileSerializerTests
+{
+    [Fact]
+    public void RoundTrip_KeepsEverything()
+    {
+        var original = DefaultProfiles.FightingWasd("Guilty Gear – Jugador 1");
+        original.Socd.Vertical = SocdMode.LastWins;
+        original.AllowWindowsShortcuts = false;
+
+        var copy = ProfileSerializer.Deserialize(ProfileSerializer.Serialize(original));
+
+        Assert.Equal(original.Name, copy.Name);
+        Assert.False(copy.AllowWindowsShortcuts);
+        Assert.Equal(SocdMode.Neutral, copy.Socd.Horizontal);
+        Assert.Equal(SocdMode.LastWins, copy.Socd.Vertical);
+        Assert.Equal(original.Bindings, copy.Bindings); // KeyBinding es record: compara por valor
+    }
+
+    [Fact]
+    public void Json_IsHumanReadable()
+    {
+        var json = ProfileSerializer.Serialize(DefaultProfiles.FightingWasd("Jugador – Ñandú"));
+
+        Assert.Contains("\"name\": \"Jugador – Ñandú\"", json);   // tildes tal cual, camelCase
+        Assert.Contains("\"button\": \"DPadUp\"", json);          // enums como texto
+        Assert.Contains("\"horizontal\": \"Neutral\"", json);
+    }
+
+    [Fact]
+    public void HandWrittenJson_WithCommentsAndTrailingCommas_IsAccepted()
+    {
+        const string json = """
+            {
+              // mi perfil
+              "name": "A mano",
+              "socd": { "horizontal": "lastWins", "vertical": "Neutral" },
+              "bindings": [
+                { "key": "Left", "button": "DPadLeft" },
+                { "key": "Right", "button": "DPadRight" },
+              ],
+            }
+            """;
+
+        var profile = ProfileSerializer.Deserialize(json);
+
+        Assert.Equal("A mano", profile.Name);
+        Assert.True(profile.AllowWindowsShortcuts); // valor por defecto si no se escribe
+        Assert.Equal(SocdMode.LastWins, profile.Socd.Horizontal);
+        Assert.Equal(new KeyBinding("Left", ControllerButton.DPadLeft), profile.Bindings[0]);
+        Assert.Empty(ProfileValidator.Validate(profile));
+    }
+
+    [Fact]
+    public void UnknownButtonName_GivesFriendlyError()
+    {
+        const string json = """{ "name": "X", "bindings": [ { "key": "W", "button": "Saltar" } ] }""";
+
+        var ex = Assert.Throws<ProfileFormatException>(() => ProfileSerializer.Deserialize(json));
+        Assert.Contains("línea", ex.Message);
+    }
+
+    [Fact]
+    public void ButtonAsNumber_IsRejected()
+    {
+        const string json = """{ "name": "X", "bindings": [ { "key": "W", "button": 3 } ] }""";
+
+        Assert.Throws<ProfileFormatException>(() => ProfileSerializer.Deserialize(json));
+    }
+
+    [Fact]
+    public void BrokenJson_GivesFriendlyError()
+    {
+        Assert.Throws<ProfileFormatException>(() => ProfileSerializer.Deserialize("{ \"name\": "));
+    }
+
+    [Fact]
+    public void Library_CreatesDefaultAndLoadsIt()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kcontrol-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Assert.True(ProfileLibrary.EnsureDefaults(dir));
+            Assert.False(ProfileLibrary.EnsureDefaults(dir)); // la segunda vez no crea nada
+
+            File.WriteAllText(Path.Combine(dir, "z-roto.json"), "{ esto no es json");
+
+            var results = ProfileLibrary.LoadAll(dir);
+
+            Assert.Equal(2, results.Count);
+            Assert.True(results[0].IsValid);
+            Assert.False(results[1].IsValid);
+            Assert.NotEmpty(results[1].Errors);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}
