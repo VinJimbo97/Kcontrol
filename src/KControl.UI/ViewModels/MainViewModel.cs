@@ -17,6 +17,14 @@ namespace KControl.UI.ViewModels;
 /// Cerebro de la ventana. Todo lo de aquí corre en el hilo de la UI: los eventos del hilo de input
 /// llegan por el canal del motor y se procesan en <see cref="RunEventLoopAsync"/>.
 /// </summary>
+/// <summary>Qué driver falló al arrancar (para mostrar la ayuda adecuada).</summary>
+public enum StartupFailure
+{
+    None,
+    Interception,
+    ViGEm,
+}
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly KControlEngine? _engine;
@@ -27,10 +35,14 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _syncingGameMode;
     private bool _latencyDirty;
 
-    public MainViewModel(KControlEngine? engine, string? startupError)
+    private readonly StartupFailure _startupFailure;
+
+    public MainViewModel(KControlEngine? engine, string? startupError, StartupFailure startupFailure = StartupFailure.None)
     {
         _engine = engine;
         StartupError = startupError;
+        _startupFailure = startupFailure;
+        RefreshDriverStatus();
 
         for (var slot = 0; slot < KControlEngine.MaxPlayers; slot++) Players.Add(new PlayerViewModel(this, slot));
 
@@ -60,11 +72,85 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsEngineAvailable => _engine is not null;
 
+    public string WindowTitle => $"KControl {AppPaths.Version}{(AppPaths.IsPortable ? " · portable" : "")}";
+
+    // ------------------------------------------------------------------ drivers (si no se pudo iniciar)
+
+    [ObservableProperty]
+    public partial string InterceptionStatus { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string ViGEmStatus { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallInterceptionCommand))]
+    public partial bool CanInstallInterception { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallViGEmCommand))]
+    public partial bool CanInstallViGEm { get; set; }
+
+    /// <summary>Qué hacer a continuación (p. ej. "reinicia el PC").</summary>
+    [ObservableProperty]
+    public partial string? DriverHint { get; set; }
+
+    private void RefreshDriverStatus()
+    {
+        var interceptionInstalled = Drivers.IsInterceptionInstalled;
+        var vigemInstalled = Drivers.IsViGEmInstalled;
+
+        InterceptionStatus = _startupFailure != StartupFailure.Interception ? "✔ Funcionando"
+            : !interceptionInstalled ? "✖ No instalado"
+            : "⚠ Instalado, pero no responde: reinicia el PC (o falta interception.dll junto a KControl.exe)";
+
+        ViGEmStatus = _startupFailure == StartupFailure.None ? "✔ Funcionando"
+            : !vigemInstalled ? "✖ No instalado"
+            : _startupFailure == StartupFailure.ViGEm ? "⚠ Instalado, pero no responde: prueba a reiniciar KControl o el PC"
+            : "✔ Instalado";
+
+        CanInstallInterception = !interceptionInstalled && File.Exists(Drivers.InterceptionInstaller);
+        CanInstallViGEm = !vigemInstalled && Drivers.ViGEmInstaller is not null;
+
+        if (StartupError is not null && !CanInstallInterception && !CanInstallViGEm && (!interceptionInstalled || !vigemInstalled))
+        {
+            DriverHint = "No se encontraron los instaladores en la carpeta Drivers. Descárgalos a mano (ver README).";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInstallInterception))]
+    private async Task InstallInterception()
+    {
+        DriverHint = "Instalando Interception… acepta el aviso de Windows (UAC).";
+        var ok = await Drivers.InstallInterceptionAsync();
+        RefreshDriverStatus();
+        DriverHint = ok && Drivers.IsInterceptionInstalled
+            ? "✔ Interception instalado. REINICIA EL PC para activarlo y vuelve a abrir KControl."
+            : "No se instaló Interception (¿cancelaste el aviso de Windows?). Detalles en el log.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInstallViGEm))]
+    private async Task InstallViGEm()
+    {
+        DriverHint = "Abriendo el instalador de ViGEmBus… acepta el aviso de Windows y sigue su asistente.";
+        await Drivers.InstallViGEmAsync();
+        RefreshDriverStatus();
+        DriverHint = Drivers.IsViGEmInstalled
+            ? "✔ ViGEmBus instalado. Pulsa «Reiniciar KControl»."
+            : "No se instaló ViGEmBus. Detalles en el log.";
+    }
+
+    [RelayCommand]
+    private void RestartApp()
+    {
+        Drivers.RestartApp();
+        ((App)Application.Current).ExitApp();
+    }
+
     public string PanicHotkey => InputRouter.PanicHotkey;
 
     public string GameModeHotkey => InputRouter.GameModeHotkey;
 
-    public string ProfilesDirectory => ProfileLibrary.DefaultDirectory;
+    public string ProfilesDirectory => AppPaths.ProfilesDirectory;
 
     public ObservableCollection<PlayerViewModel> Players { get; } = [];
 
@@ -463,7 +549,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ReloadProfiles(string? selectPath = null)
     {
-        var dir = ProfileLibrary.DefaultDirectory;
+        var dir = AppPaths.ProfilesDirectory;
         try
         {
             ProfileLibrary.EnsureDefaults(dir);
@@ -501,7 +587,7 @@ public sealed partial class MainViewModel : ObservableObject
         var profile = editor.Build();
         try
         {
-            var path = ProfileLibrary.Save(profile, ProfileLibrary.DefaultDirectory, editor.FilePath);
+            var path = ProfileLibrary.Save(profile, AppPaths.ProfilesDirectory, editor.FilePath);
             ReloadProfiles(path);
             StatusMessage = $"Perfil «{profile.Name}» guardado. Los jugadores que lo usan ya tienen los cambios.";
         }

@@ -6,7 +6,7 @@
         xmlns:vm="clr-namespace:KControl.UI.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="KControl" Width="1100" Height="760" MinWidth="900" MinHeight="620"
+        Title="{Binding WindowTitle}" Width="1100" Height="760" MinWidth="900" MinHeight="620"
         WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
@@ -292,10 +292,37 @@
                     Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}"
                     Visibility="{Binding StartupError, Converter={StaticResource NullToCollapsed}}">
                 <StackPanel>
-                    <TextBlock Text="No se pudo iniciar KControl" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-                    <TextBlock Text="{Binding StartupError}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
-                               Text="Instala el driver que falta (ver README.md), reinicia si hace falta y vuelve a abrir KControl." />
+                    <TextBlock Text="No se pudo iniciar KControl: falta un driver" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <TextBlock Text="{Binding StartupError}" TextWrapping="Wrap" Margin="0,4,0,8" Style="{StaticResource Caption}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Text="Interception (teclados)" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding InterceptionStatus}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button Grid.Row="0" Grid.Column="2" Content="Instalar Interception" Command="{Binding InstallInterceptionCommand}" Margin="8,4,0,4" />
+
+                        <TextBlock Grid.Row="1" Text="ViGEmBus (mandos)" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ViGEmStatus}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button Grid.Row="1" Grid.Column="2" Content="Instalar ViGEmBus" Command="{Binding InstallViGEmCommand}" Margin="8,4,0,4" />
+                    </Grid>
+
+                    <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Content="Reiniciar KControl" Command="{Binding RestartAppCommand}" />
+                        <TextBlock Text="{Binding DriverHint}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Visibility="{Binding DriverHint, Converter={StaticResource NullToCollapsed}}" />
+                        <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Visibility="{Binding DriverHint, Converter={StaticResource NotNullToCollapsed}}"
+                                   Text="Interception necesita reiniciar el PC después de instalarlo. ViGEmBus solo necesita reiniciar KControl." />
+                    </DockPanel>
                 </StackPanel>
             </Border>
 

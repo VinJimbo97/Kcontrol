@@ -46,8 +46,8 @@ public sealed unsafe class InterceptionInputSource : IInputSource
         catch (DllNotFoundException ex)
         {
             throw new InterceptionNotAvailableException(
-                "No se encontró interception.dll junto al ejecutable. " +
-                "Cópiala a lib\\interception\\x64\\ y recompila (ver README.md).", ex);
+                "No se encontró interception.dll: tiene que estar en la misma carpeta que KControl.exe. " +
+                "(Si compilas desde el código: ejecuta build\\get-drivers.ps1.)", ex);
         }
 
         if (_context.IsInvalid)

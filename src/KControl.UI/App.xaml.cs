@@ -31,6 +31,19 @@ public partial class App : Application
         base.OnStartup(e);
 
         _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceName, out var createdNew);
+        if (!createdNew && e.Args.Contains("--wait-for-previous"))
+        {
+            // "Reiniciar KControl": la copia anterior se está cerrando; esperamos a que suelte el mutex.
+            try
+            {
+                createdNew = _singleInstance.WaitOne(TimeSpan.FromSeconds(10));
+            }
+            catch (AbandonedMutexException)
+            {
+                createdNew = true; // la anterior terminó sin soltarlo: ahora es nuestro
+            }
+        }
+
         if (!createdNew)
         {
             MessageBox.Show("KControl ya está abierto. Búscalo en la bandeja del sistema (junto al reloj).",
@@ -50,7 +63,10 @@ public partial class App : Application
             _engine?.Dispose(); // pase lo que pase: soltar los teclados
         };
 
+        Log.Info($"KControl {AppPaths.Version} {(AppPaths.IsPortable ? "portable" : "instalado")} · datos en {AppPaths.DataDirectory}");
+
         string? startupError = null;
+        var startupFailure = StartupFailure.None;
         try
         {
             _engine = KControlEngine.Start();
@@ -59,10 +75,11 @@ public partial class App : Application
         catch (Exception ex) when (ex is InterceptionNotAvailableException or VirtualControllerNotAvailableException)
         {
             startupError = ex.Message;
+            startupFailure = ex is InterceptionNotAvailableException ? StartupFailure.Interception : StartupFailure.ViGEm;
             Log.Error("No se pudo iniciar el motor", ex);
         }
 
-        _viewModel = new MainViewModel(_engine, startupError);
+        _viewModel = new MainViewModel(_engine, startupError, startupFailure);
         _tray = new TrayIcon(ShowWindow, () => _viewModel.ToggleGameModeCommand.Execute(null), ExitApp);
         _window = new MainWindow { DataContext = _viewModel };
         _window.Closing += OnWindowClosing;
@@ -70,7 +87,17 @@ public partial class App : Application
         _viewModel.StateChanged += UpdateStateVisuals;
         UpdateStateVisuals(_viewModel.State);
 
-        _window.Show();
+        // "--tray": arrancar escondido en la bandeja (lo usa "Iniciar con Windows"). Si hay un error, mostrar igual.
+        if (e.Args.Contains("--tray") && _engine is not null)
+        {
+            _balloonShown = true;
+            _tray.ShowBalloon("KControl está listo", "Sigue en la bandeja del sistema. Doble clic en el icono para abrirlo.");
+        }
+        else
+        {
+            _window.Show();
+        }
+
         _ = RunEventLoopAsync();
     }
 
@@ -151,7 +178,7 @@ public partial class App : Application
         _window.Activate();
     }
 
-    private void ExitApp()
+    public void ExitApp()
     {
         IsExiting = true;
         _window?.Close();

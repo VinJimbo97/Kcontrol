@@ -11,8 +11,30 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>KControl</AssemblyName>
     <RootNamespace>KControl.UI</RootNamespace>
-    <Product>KControl</Product>
     <Description>Varios teclados como mandos Xbox 360 independientes.</Description>
+    <ApplicationIcon>..\..\assets\KControl.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!--
+    Publicación (la usa build\package.ps1):
+    - SelfContained: incluye el runtime de .NET → funciona en un PC sin .NET instalado.
+    - PublishSingleFile: todo en un solo KControl.exe (menos interception.dll, ver KControl.Input.csproj).
+      WPF tiene librerías nativas propias: IncludeNativeLibrariesForSelfExtract las mete dentro y las
+      extrae a una carpeta temporal al arrancar.
+    - EnableCompressionInSingleFile: el .exe ocupa ~la mitad (descomprime al arrancar, unos ms).
+    - PublishReadyToRun: precompila a código máquina → arranque más rápido (menos JIT).
+      Los métodos con AggressiveOptimization se compilan igualmente al vuelo (y los calentamos).
+  -->
+  <PropertyGroup Condition="'$(PublishProfileKControl)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>es;en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <!-- WPF y WinForms tienen clases con el mismo nombre (Application, MessageBox, Color...).

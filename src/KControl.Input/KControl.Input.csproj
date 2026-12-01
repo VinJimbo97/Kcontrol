@@ -12,13 +12,17 @@
   </ItemGroup>
 
   <!--
-    interception.dll NO va en el repo (licencia de terceros). Se copia a mano a lib\interception\x64\
-    (ver README.md). Si existe, se copia junto al .exe de cualquier proyecto que referencie a Input.
+    interception.dll NO va en el repo (licencia de terceros): build\get-drivers.ps1 la descarga a
+    lib\interception\x64\. Si existe, se copia junto al .exe de cualquier proyecto que referencie a Input.
+    ExcludeFromSingleFile: al publicar como un único .exe, esta DLL queda APARTE, junto al .exe. Lo exige
+    su licencia (LGPL-3.0): el usuario debe poder reemplazarla por otra versión.
   -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\lib\interception\x64\interception.dll')">
     <None Include="$(MSBuildThisFileDirectory)..\..\lib\interception\x64\interception.dll"
           Link="interception.dll"
-          CopyToOutputDirectory="PreserveNewest" />
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
   </ItemGroup>
 
 </Project>

@@ -3,12 +3,11 @@ using System.IO;
 namespace KControl.UI.Services;
 
 /// <summary>
-/// Registro mínimo de errores en %APPDATA%\KControl\kcontrol.log. Nunca se usa en el hilo de input.
+/// Registro mínimo de errores en kcontrol.log (ver <see cref="AppPaths.LogFile"/>). Nunca se usa en el hilo de input.
 /// </summary>
 public static class Log
 {
-    public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KControl", "kcontrol.log");
+    public static string FilePath => AppPaths.LogFile;
 
     private static readonly Lock Sync = new();
 
