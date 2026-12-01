@@ -48,7 +48,7 @@ internal static class BlockMode
             // 2. Primera tecla pulsada: elige qué teclado bloquear (como hará la UI en la Fase 5).
             //    Un atajo (Ctrl/Alt/Win o algo pulsado con ellos) no cuenta como elección.
             if (selectedDevice == 0 && e.IsKeyDown
-                && !blocker.IsShortcutModifier(e.KeyCode) && !blocker.IsShortcutModifierHeld(e.DeviceId))
+                && !blocker.IsShortcutModifier(e.DeviceId, e.KeyCode) && !blocker.IsShortcutModifierHeld(e.DeviceId))
             {
                 selectedDevice = e.DeviceId;
                 blocker.SetBlocked(selectedDevice, true);

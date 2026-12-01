@@ -15,23 +15,21 @@ namespace KControl.Core.Input;
 /// <para>
 /// <b>Atajos de Windows.</b> Los modificadores de atajos (por defecto Ctrl, Alt y Win) nunca se
 /// bloquean, y <b>mientras uno está mantenido en un teclado bloqueado, ese teclado vuelve a ser un
-/// teclado normal</b>: así funcionan Alt+F4, Alt+Tab, Win+D, Ctrl+Shift+Esc... Si un perfil usa una
-/// de esas teclas como botón del mando, se quita de la lista con <see cref="SetShortcutModifier"/>.
+/// teclado normal</b>: así funcionan Alt+F4, Alt+Tab, Win+D, Ctrl+Shift+Esc... Cada teclado tiene su
+/// propia lista: si el perfil de un teclado usa Ctrl como botón, se quita solo para ese teclado.
 /// </para>
 /// <para>
-/// Hilos: <see cref="Process"/> se llama SOLO desde el hilo de input. <see cref="SetBlocked"/> y
-/// <see cref="Enabled"/> pueden cambiarse desde cualquier hilo (escrituras atómicas con Volatile).
-/// La configuración de atajos se hace antes de empezar a capturar.
-/// Sin asignaciones de memoria en <see cref="Process"/>: todo son arrays creados en el constructor.
+/// Hilos: NO es thread-safe por sí mismo, salvo <see cref="SetBlocked"/> y <see cref="Enabled"/>.
+/// <see cref="Process"/> y la configuración de atajos deben llamarse desde el mismo hilo o bajo el
+/// mismo lock (lo hace <c>InputRouter</c>). Sin asignaciones de memoria en <see cref="Process"/>.
 /// </para>
 /// </remarks>
 public sealed class KeyBlocker
 {
-    // Hay 3 "bancos" de 256 scan codes: sin prefijo, E0 y E1 → 768 teclas posibles por teclado.
-    private const int KeysPerDevice = 3 * 256;
-    private const int WordsPerDevice = KeysPerDevice / 64; // bits empaquetados en ulong: 12 por teclado
+    private const int KeysPerDevice = KeyCodes.DenseIndexCount;      // 768
+    private const int WordsPerDevice = KeysPerDevice / 64;           // bits empaquetados en ulong: 12 por teclado
 
-    /// <summary>Teclas que pueden actuar como modificador de atajos (las que se consideran por defecto).</summary>
+    /// <summary>Modificadores de atajos por defecto.</summary>
     public static readonly IReadOnlyList<ushort> DefaultShortcutModifiers =
     [
         0x001D, // LeftCtrl
@@ -44,10 +42,10 @@ public sealed class KeyBlocker
 
     private readonly int _maxDeviceId;
     private readonly bool[] _blockedDevices;
-    private readonly ulong[] _held;          // bit = 1 → la tecla está pulsada ahora
-    private readonly ulong[] _heldBlocked;   // bit = 1 → y su pulsación se bloqueó
-    private readonly bool[] _isShortcutModifier = new bool[KeysPerDevice];
-    private int[] _shortcutModifierIndexes = [];
+    private readonly ulong[] _held;                 // bit = 1 → la tecla está pulsada ahora
+    private readonly ulong[] _heldBlocked;          // bit = 1 → y su pulsación se bloqueó
+    private readonly bool[] _isShortcutModifier;    // [teclado * 768 + tecla]
+    private readonly int[][] _shortcutModifierIndexes; // por teclado: lista compacta para recorrer rápido
     private volatile bool _enabled = true;
 
     public KeyBlocker(int maxDeviceId = 32)
@@ -57,8 +55,13 @@ public sealed class KeyBlocker
         _blockedDevices = new bool[maxDeviceId + 1];
         _held = new ulong[(maxDeviceId + 1) * WordsPerDevice];
         _heldBlocked = new ulong[(maxDeviceId + 1) * WordsPerDevice];
+        _isShortcutModifier = new bool[(maxDeviceId + 1) * KeysPerDevice];
+        _shortcutModifierIndexes = new int[maxDeviceId + 1][];
 
-        foreach (var key in DefaultShortcutModifiers) SetShortcutModifier(key, true);
+        for (var device = 0; device <= maxDeviceId; device++)
+        {
+            ApplyShortcutModifiers(device, DefaultShortcutModifiers);
+        }
     }
 
     /// <summary>
@@ -70,41 +73,55 @@ public sealed class KeyBlocker
         set => _enabled = value;
     }
 
+    public int MaxDeviceId => _maxDeviceId;
+
     public void SetBlocked(int deviceId, bool blocked)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deviceId);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(deviceId, _maxDeviceId);
+        ValidateDevice(deviceId);
         Volatile.Write(ref _blockedDevices[deviceId], blocked);
     }
 
     public bool IsBlocked(int deviceId) =>
         deviceId > 0 && deviceId <= _maxDeviceId && Volatile.Read(ref _blockedDevices[deviceId]);
 
-    /// <summary>
-    /// Marca o desmarca una tecla como modificador de atajos. Llamar antes de empezar a capturar.
-    /// </summary>
+    /// <summary>Marca o desmarca una tecla como modificador de atajos en TODOS los teclados.</summary>
     public void SetShortcutModifier(ushort keyCode, bool isModifier)
     {
-        var index = KeyIndex(keyCode);
-        _isShortcutModifier[index] = isModifier;
-
-        // Lista compacta de índices, para recorrer solo los modificadores activos en Process.
-        var indexes = new List<int>();
-        for (var i = 0; i < _isShortcutModifier.Length; i++)
+        for (var device = 1; device <= _maxDeviceId; device++)
         {
-            if (_isShortcutModifier[i]) indexes.Add(i);
+            var modifiers = new List<ushort>();
+            foreach (var index in _shortcutModifierIndexes[device]) modifiers.Add(FromDenseIndex(index));
+            modifiers.Remove(keyCode);
+            if (isModifier) modifiers.Add(keyCode);
+            ApplyShortcutModifiers(device, modifiers);
         }
-        _shortcutModifierIndexes = indexes.ToArray();
     }
 
-    public bool IsShortcutModifier(ushort keyCode) => _isShortcutModifier[KeyIndex(keyCode)];
-
-    public InputDecision Process(in KeyEvent keyEvent)
+    /// <summary>Reemplaza la lista de modificadores de atajos de un teclado (vacía = sin atajos).</summary>
+    public void SetShortcutModifiers(int deviceId, IEnumerable<ushort> keyCodes)
     {
+        ValidateDevice(deviceId);
+        ApplyShortcutModifiers(deviceId, keyCodes);
+    }
+
+    /// <summary>Vuelve a los modificadores por defecto (Ctrl, Alt, Win) en un teclado.</summary>
+    public void ResetShortcutModifiers(int deviceId) => SetShortcutModifiers(deviceId, DefaultShortcutModifiers);
+
+    public bool IsShortcutModifier(int deviceId, ushort keyCode) =>
+        deviceId > 0 && deviceId <= _maxDeviceId
+        && _isShortcutModifier[deviceId * KeysPerDevice + KeyCodes.ToDenseIndex(keyCode)];
+
+    public InputDecision Process(in KeyEvent keyEvent) => Process(keyEvent, out _);
+
+    /// <param name="keyEvent">La tecla.</param>
+    /// <param name="isRepeat">True si es una auto-repetición (pulsación de una tecla que ya estaba pulsada).</param>
+    public InputDecision Process(in KeyEvent keyEvent, out bool isRepeat)
+    {
+        isRepeat = false;
         var device = keyEvent.DeviceId;
         if (device <= 0 || device > _maxDeviceId) return InputDecision.Pass;
 
-        var index = KeyIndex(keyEvent.KeyCode);
+        var index = KeyCodes.ToDenseIndex(keyEvent.KeyCode);
         var word = device * WordsPerDevice + (index >> 6);  // index >> 6 == index / 64
         var mask = 1UL << (index & 63);                      // index & 63 == index % 64
 
@@ -113,13 +130,14 @@ public sealed class KeyBlocker
             if ((_held[word] & mask) != 0)
             {
                 // Auto-repetición de una tecla ya pulsada: misma decisión que la primera vez.
+                isRepeat = true;
                 return (_heldBlocked[word] & mask) != 0 ? InputDecision.Block : InputDecision.Pass;
             }
 
             var block = _enabled
                 && Volatile.Read(ref _blockedDevices[device])
-                && !_isShortcutModifier[index]       // los modificadores de atajos nunca se bloquean
-                && !IsShortcutModifierHeld(device);  // con uno mantenido, el teclado es teclado
+                && !_isShortcutModifier[device * KeysPerDevice + index] // los modificadores nunca se bloquean
+                && !IsShortcutModifierHeld(device);                       // con uno mantenido, el teclado es teclado
 
             _held[word] |= mask;
             if (block) _heldBlocked[word] |= mask;
@@ -135,16 +153,13 @@ public sealed class KeyBlocker
         return wasBlocked ? InputDecision.Block : InputDecision.Pass;
     }
 
-    /// <summary>
-    /// ¿Hay algún modificador de atajos mantenido en este teclado que Windows SÍ vio pulsarse?
-    /// Solo desde el hilo de input.
-    /// </summary>
+    /// <summary>¿Hay algún modificador de atajos mantenido en este teclado que Windows SÍ vio pulsarse?</summary>
     public bool IsShortcutModifierHeld(int device)
     {
         if (device <= 0 || device > _maxDeviceId) return false;
 
         var baseWord = device * WordsPerDevice;
-        foreach (var index in _shortcutModifierIndexes)
+        foreach (var index in _shortcutModifierIndexes[device])
         {
             var word = baseWord + (index >> 6);
             var mask = 1UL << (index & 63);
@@ -153,14 +168,30 @@ public sealed class KeyBlocker
         return false;
     }
 
-    private static int KeyIndex(ushort keyCode)
+    private void ApplyShortcutModifiers(int device, IEnumerable<ushort> keyCodes)
     {
-        var bank = (keyCode >> 8) switch
+        Array.Clear(_isShortcutModifier, device * KeysPerDevice, KeysPerDevice);
+        var indexes = new List<int>();
+        foreach (var key in keyCodes)
         {
-            0xE0 => 1,
-            0xE1 => 2,
-            _ => 0,
-        };
-        return bank * 256 + (keyCode & 0xFF);
+            var index = KeyCodes.ToDenseIndex(key);
+            if (_isShortcutModifier[device * KeysPerDevice + index]) continue;
+            _isShortcutModifier[device * KeysPerDevice + index] = true;
+            indexes.Add(index);
+        }
+        _shortcutModifierIndexes[device] = indexes.ToArray();
+    }
+
+    private static ushort FromDenseIndex(int index) => (index >> 8) switch
+    {
+        1 => (ushort)(0xE000 | (index & 0xFF)),
+        2 => (ushort)(0xE100 | (index & 0xFF)),
+        _ => (ushort)(index & 0xFF),
+    };
+
+    private void ValidateDevice(int deviceId)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deviceId);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(deviceId, _maxDeviceId);
     }
 }

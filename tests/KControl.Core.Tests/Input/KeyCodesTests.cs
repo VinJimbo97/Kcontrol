@@ -45,6 +45,65 @@ public class KeyCodesTests
     }
 
     [Theory]
+    [InlineData("W", 0x0011)]
+    [InlineData("w", 0x0011)]          // sin distinguir mayúsculas
+    [InlineData(" Up ", 0xE048)]
+    [InlineData("Numpad8", 0x0048)]
+    [InlineData("Pause", 0xE11D)]
+    [InlineData("F12", 0x0058)]
+    [InlineData("0xE048", 0xE048)]     // código en hex
+    [InlineData("0x1e", 0x001E)]
+    public void TryParse_ValidNames(string text, ushort expected)
+    {
+        Assert.True(KeyCodes.TryParse(text, out var code));
+        Assert.Equal(expected, code);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Ñ")]          // la Ñ es "Semicolon" (posición física), no un nombre
+    [InlineData("Arriba")]
+    [InlineData("0xZZ")]
+    [InlineData("0x5048")]     // prefijo inexistente
+    public void TryParse_InvalidNames(string? text)
+    {
+        Assert.False(KeyCodes.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void TryParse_IsInverseOfGetName_ForAllNamedKeys()
+    {
+        for (var bank = 0; bank < 3; bank++)
+        {
+            for (var scan = 0; scan < 256; scan++)
+            {
+                var code = (ushort)((bank switch { 1 => 0xE000, 2 => 0xE100, _ => 0 }) | scan);
+                var name = KeyCodes.GetName(code);
+                if (name.StartsWith("0x") || name == "FakeShift") continue;
+
+                Assert.True(KeyCodes.TryParse(name, out var parsed), name);
+                Assert.Equal(code, parsed);
+            }
+        }
+    }
+
+    [Fact]
+    public void DenseIndex_IsUniqueAndInRange()
+    {
+        var seen = new HashSet<int>();
+        foreach (var prefix in new ushort[] { 0, 0xE000, 0xE100 })
+        {
+            for (var scan = 0; scan < 256; scan++)
+            {
+                var index = KeyCodes.ToDenseIndex((ushort)(prefix | scan));
+                Assert.InRange(index, 0, KeyCodes.DenseIndexCount - 1);
+                Assert.True(seen.Add(index));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(0x007F, "0x007F")]
     [InlineData(0xE07F, "0xE07F")]
     [InlineData(0xE145, "0xE145")]

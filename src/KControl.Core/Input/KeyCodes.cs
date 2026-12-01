@@ -20,9 +20,69 @@ public static class KeyCodes
     private const ushort E0Prefix = 0xE000;
     private const ushort E1Prefix = 0xE100;
 
+    /// <summary>Cantidad de teclas distintas posibles: 3 bancos (sin prefijo, E0, E1) × 256.</summary>
+    public const int DenseIndexCount = 3 * 256;
+
+    /// <summary>Teclas "FakeShift": no son teclas físicas, nunca se pueden asignar a un botón.</summary>
+    public const ushort FakeShiftLeft = 0xE02A;
+    public const ushort FakeShiftRight = 0xE036;
+
     // Tablas precalculadas: buscar un nombre es solo indexar un array (sin crear objetos).
     private static readonly string?[] NormalNames = BuildNormalNames();
     private static readonly string?[] ExtendedNames = BuildExtendedNames();
+    private static readonly Dictionary<string, ushort> CodesByName = BuildCodesByName();
+
+    /// <summary>
+    /// Convierte un código de tecla en un índice compacto 0–767, para usarlo en arrays
+    /// precalculados en vez de diccionarios (más rápido y sin asignaciones).
+    /// </summary>
+    public static int ToDenseIndex(ushort keyCode)
+    {
+        var bank = (keyCode >> 8) switch
+        {
+            0xE0 => 1,
+            0xE1 => 2,
+            _ => 0,
+        };
+        return bank * 256 + (keyCode & 0xFF);
+    }
+
+    public static bool IsFakeShift(ushort keyCode) => keyCode is FakeShiftLeft or FakeShiftRight;
+
+    /// <summary>
+    /// Lo contrario de <see cref="GetName"/>: "W" → 0x0011, "up" → 0xE048 (sin distinguir
+    /// mayúsculas). También acepta el código en hexadecimal: "0xE048".
+    /// </summary>
+    public static bool TryParse(string? text, out ushort keyCode)
+    {
+        keyCode = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        var trimmed = text.Trim();
+        if (CodesByName.TryGetValue(trimmed, out keyCode)) return true;
+
+        if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            && ushort.TryParse(trimmed.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var hex)
+            && (hex >> 8) is 0x00 or 0xE0 or 0xE1)
+        {
+            keyCode = hex;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static Dictionary<string, ushort> BuildCodesByName()
+    {
+        var map = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < 256; i++)
+        {
+            if (NormalNames[i] is { } normal) map.TryAdd(normal, (ushort)i);
+            if (ExtendedNames[i] is { } extended) map.TryAdd(extended, (ushort)(E0Prefix | i));
+        }
+        map.TryAdd("Pause", 0xE11D);
+        return map;
+    }
 
     public static ushort FromScanCode(ushort scanCode, KeyFlags flags)
     {

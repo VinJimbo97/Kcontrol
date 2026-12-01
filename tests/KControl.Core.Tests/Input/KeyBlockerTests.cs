@@ -176,7 +176,7 @@ public class KeyBlockerTests
         blocker.SetShortcutModifier(Ctrl, false); // el perfil usa Ctrl como botón
         blocker.SetBlocked(2, true);
 
-        Assert.False(blocker.IsShortcutModifier(Ctrl));
+        Assert.False(blocker.IsShortcutModifier(2, Ctrl));
         Assert.Equal(InputDecision.Block, blocker.Process(Down(2, Ctrl)));
         Assert.Equal(InputDecision.Block, blocker.Process(Down(2, D)));
     }
@@ -199,12 +199,41 @@ public class KeyBlockerTests
     {
         var blocker = new KeyBlocker();
 
-        Assert.True(blocker.IsShortcutModifier(0x001D));  // LeftCtrl
-        Assert.True(blocker.IsShortcutModifier(0xE01D));  // RightCtrl
-        Assert.True(blocker.IsShortcutModifier(0x0038));  // LeftAlt
-        Assert.True(blocker.IsShortcutModifier(0xE038));  // RightAlt
-        Assert.True(blocker.IsShortcutModifier(0xE05B));  // LeftWin
-        Assert.True(blocker.IsShortcutModifier(0xE05C));  // RightWin
-        Assert.False(blocker.IsShortcutModifier(0x002A)); // LeftShift NO (se usa en juegos)
+        Assert.True(blocker.IsShortcutModifier(2, 0x001D));  // LeftCtrl
+        Assert.True(blocker.IsShortcutModifier(2, 0xE01D));  // RightCtrl
+        Assert.True(blocker.IsShortcutModifier(2, 0x0038));  // LeftAlt
+        Assert.True(blocker.IsShortcutModifier(2, 0xE038));  // RightAlt
+        Assert.True(blocker.IsShortcutModifier(2, 0xE05B));  // LeftWin
+        Assert.True(blocker.IsShortcutModifier(2, 0xE05C));  // RightWin
+        Assert.False(blocker.IsShortcutModifier(2, 0x002A)); // LeftShift NO (se usa en juegos)
+    }
+
+    [Fact]
+    public void ShortcutModifiers_ArePerKeyboard()
+    {
+        var blocker = new KeyBlocker();
+        blocker.SetShortcutModifiers(2, []); // el teclado 2 no tiene atajos
+        blocker.SetBlocked(1, true);
+        blocker.SetBlocked(2, true);
+
+        Assert.Equal(InputDecision.Block, blocker.Process(Down(2, Alt)));  // en el 2, Alt es una tecla más
+        Assert.Equal(InputDecision.Pass, blocker.Process(Down(1, Alt)));   // en el 1, sigue siendo atajo
+
+        blocker.ResetShortcutModifiers(2);
+        Assert.True(blocker.IsShortcutModifier(2, 0x0038));
+    }
+
+    [Fact]
+    public void Process_ReportsRepeats()
+    {
+        var blocker = new KeyBlocker();
+
+        blocker.Process(Down(1, W), out var first);
+        blocker.Process(Down(1, W), out var second);
+        blocker.Process(Release(1, W), out var release);
+
+        Assert.False(first);
+        Assert.True(second);
+        Assert.False(release);
     }
 }
