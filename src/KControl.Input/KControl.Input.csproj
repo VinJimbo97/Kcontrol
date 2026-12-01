@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Input: todo lo relacionado con el driver Interception (P/Invoke a interception.dll). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Necesario para punteros a funciones (delegate* unmanaged) y el source generator de LibraryImport. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KControl.Core\KControl.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    interception.dll NO va en el repo (licencia de terceros). Se copia a mano a lib\interception\x64\
+    (ver README.md). Si existe, se copia junto al .exe de cualquier proyecto que referencie a Input.
+  -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\lib\interception\x64\interception.dll')">
+    <None Include="$(MSBuildThisFileDirectory)..\..\lib\interception\x64\interception.dll"
+          Link="interception.dll"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

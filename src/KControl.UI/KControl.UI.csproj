@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- UI: WPF. Orquesta Input + Output + Core. Se desarrolla en la Fase 5. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KControl.Core\KControl.Core.csproj" />
+    <ProjectReference Include="..\KControl.Input\KControl.Input.csproj" />
+    <ProjectReference Include="..\KControl.Output\KControl.Output.csproj" />
+  </ItemGroup>
+
+</Project>

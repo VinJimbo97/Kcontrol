@@ -1,0 +1,114 @@
+# App de teclados como controles (multi-teclado para fighting games)
+
+## Qué es este proyecto
+
+App de escritorio para Windows que permite usar **varios teclados físicos como jugadores distintos**.
+Windows mezcla todos los teclados en un solo flujo de input, así que los juegos ven "un solo teclado".
+Esta app identifica de qué teclado viene cada tecla, la bloquea y la convierte en un **control Xbox 360 virtual**.
+Así, el juego ve "Control 1" y "Control 2", y cada jugador puede usar **las mismas teclas** (ej. WASD) sin conflicto.
+
+Caso de uso principal: jugar fighting games en local con amigos, cada uno con su teclado.
+
+## Idea clave del diseño
+
+El mapeo se guarda por **(teclado, tecla)**, nunca solo por tecla:
+
+```
+(Teclado 1, "A") → Control virtual 1, Izquierda
+(Teclado 2, "A") → Control virtual 2, Izquierda   ← sin conflicto
+```
+
+- Cada perfil es un entorno aislado: su propio teclado (`DeviceId`), su propio control virtual y su propio diccionario de teclas.
+- La validación de teclas repetidas se hace **solo dentro de un mismo perfil**, nunca entre perfiles.
+
+## Stack
+
+| Pieza | Elección |
+|---|---|
+| Lenguaje / runtime | C# · .NET 10 (LTS) |
+| Captura + bloqueo de teclados | Driver **Interception** con **P/Invoke propio** (`[LibraryImport]`) a `interception.dll` — ver `src/KControl.Input/Interception/`. La DLL va en `lib/interception/x64/` (no versionada). |
+| Controles virtuales | **ViGEmBus** + NuGet `Nefarius.ViGEm.Client`, emulando Xbox 360 (XInput, máx. 4 controles) |
+| UI | WPF |
+| Persistencia de perfiles | JSON con `System.Text.Json` |
+| Tests | xUnit |
+
+Requisitos en la máquina de desarrollo: ViGEmBus instalado, Interception instalado (como admin + reinicio).
+
+## Estructura de la solución
+
+```
+KControl.sln
+├── src/
+│   ├── KControl.Core/     → Perfiles, mapeo (teclado, tecla) → botón, SOCD. SIN dependencias externas.
+│   ├── KControl.Input/    → Todo lo de Interception (leer y bloquear teclas por dispositivo).
+│   ├── KControl.Output/   → Todo lo de ViGEm (crear controles virtuales, presionar botones).
+│   └── KControl.UI/       → WPF: pantallas, bandeja del sistema, atajos globales.
+├── tests/
+│   └── KControl.Core.Tests/  → xUnit sobre Core.
+└── tools/
+    └── KControl.Prototype/   → Consola para pruebas rápidas (Fase 1–3).
+```
+
+Reglas de dependencias:
+- `Core` no referencia a nadie.
+- `Input` y `Output` referencian solo a `Core` (implementan interfaces definidas en Core, ej. `IInputSource`, `IVirtualController`).
+- `UI` orquesta todo.
+
+## Fases del proyecto
+
+- [ ] **Fase 0 · Preparación**: repo Git, solución con la estructura de arriba, drivers instalados. *(Repo + solución hechos; faltan los drivers.)*
+- [ ] **Fase 1 · Detección**: prototipo de consola que liste los teclados y muestre `Teclado X presionó Y`. *(Código hecho; falta probarlo con el driver instalado.)*
+- [ ] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo.
+- [ ] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real.
+- [ ] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable.
+- [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar.
+- [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión.
+- [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
+
+**Fase actual: Fase 1 (pendiente de prueba con Interception instalado).**
+
+Decisiones tomadas:
+- Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
+- Las teclas viajan como `struct KeyEvent` (sin asignaciones en el camino caliente); el handler recibe `in KeyEvent` y devuelve `Pass`/`Block`.
+- El hilo de input reenvía la tecla ante cualquier excepción del handler y quita el filtro en `finally`.
+
+## Reglas de rendimiento (muy importante: fighting games = latencia crítica)
+
+- El bucle de input corre en un **hilo dedicado con prioridad alta**, nunca en el hilo de la UI.
+- En el camino caliente (tecla → botón): **sin LINQ, sin logs pesados, sin crear objetos por cada tecla**, sin `async`/`await`.
+- Usar diccionarios precalculados al activar el perfil; solo lookup + envío del botón.
+- Comunicación con la UI mediante una cola/canal no bloqueante (la UI nunca frena al hilo de input).
+- Medir latencia con `Stopwatch` (desde que llega la tecla hasta que se envía el botón). Objetivo: microsegundos.
+
+## Reglas de seguridad para el usuario
+
+- Siempre debe existir una **tecla de pánico** (ej. `Ctrl+Alt+Esc` o similar) que desactive todo bloqueo y libere los teclados.
+- Modo juego activable/desactivable con atajo global (ej. `Ctrl+Alt+F12`).
+- Si la app se cae, nunca debe dejar teclados bloqueados: liberar recursos en `finally` / `Dispose`.
+
+## Detalles conocidos a tener en cuenta
+
+- Si dos teclados son del mismo modelo, el identificador depende del **puerto USB**. Por eso la asignación teclado → perfil se hace con "presiona una tecla", no solo por nombre.
+- Interception tiene un bug conocido: tras muchas conexiones/desconexiones puede dejar de reconocer dispositivos hasta reiniciar.
+- XInput admite máximo 4 controles.
+- **SOCD** (izquierda + derecha a la vez): opciones "neutral" o "última gana", configurable por perfil.
+
+## Convenciones de código
+
+- Nombres de clases, métodos y propiedades en **inglés** (convención C#: PascalCase); comentarios y documentación pueden ir en español.
+- `nullable` habilitado en todos los proyectos.
+- Toda lógica de mapeo y SOCD va en `Core` y debe tener tests en xUnit.
+- Commits pequeños, uno por funcionalidad.
+
+## Sobre mí (contexto para Claude)
+
+- Soy estudiante de informática; manejo TypeScript y estoy aprendiendo Java, Linux y C#.
+- Explícame las partes de bajo nivel de Windows (drivers, P/Invoke, hilos) cuando aparezcan, no solo me des el código.
+- Prefiero avanzar por fases y probar cada una antes de seguir.
+
+## Siguiente tarea para Claude
+
+1. Cuando el usuario confirme que la Fase 1 funciona con el driver real, marcar Fases 0 y 1 como hechas.
+2. Fase 2 · Bloqueo: en el prototipo, bloquear solo las teclas de un teclado elegido (devolver `Block`) y añadir la tecla de pánico que libere todo.
+
+Instalación de drivers y verificación: ver `README.md`.

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Output: controles virtuales con ViGEmBus (se añade Nefarius.ViGEm.Client en la Fase 3). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KControl.Core\KControl.Core.csproj" />
+  </ItemGroup>
+
+</Project>
