@@ -1,18 +1,10 @@
-﻿using System.Text;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+﻿using System.Windows;
 
 namespace KControl.UI;
 
 /// <summary>
-/// Interaction logic for MainWindow.xaml
+/// Ventana principal. En MVVM la ventana casi no tiene código: todo lo hace el ViewModel
+/// (DataContext) y la ventana solo lo "dibuja" mediante bindings en el XAML.
 /// </summary>
 public partial class MainWindow : Window
 {

@@ -1,0 +1,566 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Media;
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using KControl.Core.Input;
+using KControl.Core.Mapping;
+using KControl.Core.Profiles;
+using KControl.UI.Services;
+
+namespace KControl.UI.ViewModels;
+
+/// <summary>
+/// Cerebro de la ventana. Todo lo de aquí corre en el hilo de la UI: los eventos del hilo de input
+/// llegan por el canal del motor y se procesan en <see cref="RunEventLoopAsync"/>.
+/// </summary>
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly KControlEngine? _engine;
+    private readonly DispatcherTimer _timer;
+    private readonly List<long> _recentLatencies = [];
+    private PlayerViewModel? _identifyingPlayer;
+    private BindingRowViewModel? _captureRow;
+    private bool _syncingGameMode;
+    private bool _latencyDirty;
+
+    public MainViewModel(KControlEngine? engine, string? startupError)
+    {
+        _engine = engine;
+        StartupError = startupError;
+
+        for (var slot = 0; slot < KControlEngine.MaxPlayers; slot++) Players.Add(new PlayerViewModel(this, slot));
+
+        _syncingGameMode = true;
+        IsGameModeEnabled = engine?.GameModeEnabled ?? false;
+        _syncingGameMode = false;
+
+        StatusMessage = engine is null
+            ? "No se pudo iniciar: revisa el mensaje de arriba."
+            : "Listo. Pulsa «Asignar teclado» en un jugador para empezar.";
+
+        ReloadProfiles();
+        RefreshKeyboards();
+
+        // Un solo temporizador para lo "visual": apagar indicadores de actividad y refrescar la latencia.
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _timer.Tick += (_, _) => OnTimer();
+        _timer.Start();
+    }
+
+    /// <summary>Para la bandeja del sistema y el icono de la ventana.</summary>
+    public event Action<AppState>? StateChanged;
+
+    public AppState State => _engine is null ? AppState.Error : IsGameModeEnabled ? AppState.Active : AppState.Paused;
+
+    public string? StartupError { get; }
+
+    public bool IsEngineAvailable => _engine is not null;
+
+    public string PanicHotkey => InputRouter.PanicHotkey;
+
+    public string GameModeHotkey => InputRouter.GameModeHotkey;
+
+    public string ProfilesDirectory => ProfileLibrary.DefaultDirectory;
+
+    public ObservableCollection<PlayerViewModel> Players { get; } = [];
+
+    public ObservableCollection<KeyboardViewModel> Keyboards { get; } = [];
+
+    public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
+
+    public ObservableCollection<ProfileItemViewModel> ValidProfiles { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GameModeText), nameof(ToggleGameModeText), nameof(State))]
+    public partial bool IsGameModeEnabled { get; set; }
+
+    public string GameModeText => _engine is null ? "SIN DRIVERS" : IsGameModeEnabled ? "MODO JUEGO ACTIVO" : "MODO JUEGO PAUSADO";
+
+    public string ToggleGameModeText => IsGameModeEnabled ? "Pausar" : "Activar";
+
+    [ObservableProperty]
+    public partial string StatusMessage { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string LatencyText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsOverlayVisible { get; set; }
+
+    [ObservableProperty]
+    public partial string OverlayTitle { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string OverlayText { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DuplicateProfileCommand), nameof(DeleteProfileCommand))]
+    public partial ProfileItemViewModel? SelectedProfile { get; set; }
+
+    [ObservableProperty]
+    public partial ProfileEditorViewModel? Editor { get; set; }
+
+    // ------------------------------------------------------------------ eventos del motor
+
+    /// <summary>Lee los eventos del hilo de input. Al llamarse desde el hilo de la UI, cada vuelta del bucle
+    /// continúa en ese mismo hilo (await recuerda el "contexto de sincronización").</summary>
+    public async Task RunEventLoopAsync()
+    {
+        if (_engine is null) return;
+
+        await foreach (var ev in _engine.Events.ReadAllAsync())
+        {
+            try
+            {
+                Handle(ev);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Error procesando un evento del motor", ex);
+                StatusMessage = $"Error: {ex.Message}";
+            }
+        }
+    }
+
+    private void Handle(in EngineEvent ev)
+    {
+        switch (ev.Kind)
+        {
+            case EngineEventKind.KeyActivity:
+                MarkActivity(ev.DeviceId);
+                break;
+
+            case EngineEventKind.ControllerUpdated:
+                MarkActivity(ev.DeviceId);
+                foreach (var player in Players)
+                {
+                    if (player.DeviceId == ev.DeviceId) player.Buttons.Update(ev.Buttons);
+                }
+                RecordLatency(ev.LatencyTicks);
+                break;
+
+            case EngineEventKind.KeyboardIdentified:
+                OnKeyboardIdentified(ev.DeviceId);
+                break;
+
+            case EngineEventKind.KeyCaptured:
+                OnKeyCaptured(ev.KeyCode);
+                break;
+
+            case EngineEventKind.Panic:
+                HideOverlay(); // el router ya canceló identificación y captura
+                _identifyingPlayer = null;
+                _captureRow = null;
+                SyncGameMode();
+                foreach (var player in Players) player.Buttons.Update(default);
+                StatusMessage = $"¡PÁNICO! Teclados liberados y botones soltados. {GameModeHotkey} para volver al modo juego.";
+                SystemSounds.Hand.Play();
+                break;
+
+            case EngineEventKind.GameModeToggled:
+                SyncGameMode();
+                if (!IsGameModeEnabled) foreach (var player in Players) player.Buttons.Update(default);
+                StatusMessage = IsGameModeEnabled
+                    ? $"Modo juego ACTIVADO con {GameModeHotkey}."
+                    : $"Modo juego PAUSADO con {GameModeHotkey}: los teclados vuelven a ser teclados.";
+                (IsGameModeEnabled ? SystemSounds.Asterisk : SystemSounds.Exclamation).Play();
+                break;
+        }
+    }
+
+    private void SyncGameMode()
+    {
+        _syncingGameMode = true;
+        IsGameModeEnabled = _engine?.GameModeEnabled ?? false;
+        _syncingGameMode = false;
+        StateChanged?.Invoke(State);
+    }
+
+    partial void OnIsGameModeEnabledChanged(bool value)
+    {
+        if (_syncingGameMode || _engine is null) return;
+        _engine.GameModeEnabled = value;
+        if (!value) foreach (var player in Players) player.Buttons.Update(default);
+        StatusMessage = value ? "Modo juego activado." : "Modo juego pausado: los teclados vuelven a ser teclados.";
+        StateChanged?.Invoke(State);
+    }
+
+    [RelayCommand]
+    private void ToggleGameMode()
+    {
+        if (_engine is not null) IsGameModeEnabled = !IsGameModeEnabled;
+    }
+
+    // ------------------------------------------------------------------ jugadores
+
+    public void BeginIdentify(PlayerViewModel player)
+    {
+        if (_engine is null) return;
+        if (ValidProfiles.Count == 0)
+        {
+            StatusMessage = "No hay ningún perfil válido. Crea uno en la pestaña Perfiles.";
+            return;
+        }
+
+        CancelOverlay();
+        _identifyingPlayer = player;
+        _engine.IdentifyNewKeyboards = true;
+        ShowOverlay(
+            $"{player.Title}: pulsa una tecla en SU teclado",
+            "Cualquier tecla excepto Ctrl, Alt o Win. Esa tecla no llegará a Windows.\n" +
+            "Si ese teclado ya es de otro jugador, quítaselo primero.");
+    }
+
+    private void OnKeyboardIdentified(int deviceId)
+    {
+        _engine!.IdentifyNewKeyboards = false;
+        var player = _identifyingPlayer;
+        _identifyingPlayer = null;
+        HideOverlay();
+
+        if (player is null)
+        {
+            _engine.ReleaseDevice(deviceId); // se canceló justo a la vez: devolver el teclado
+            return;
+        }
+
+        player.SuppressProfileApply = true;
+        player.SelectedProfile ??= ValidProfiles.FirstOrDefault();
+        player.SuppressProfileApply = false;
+
+        var profile = player.SelectedProfile?.Profile;
+        if (profile is null)
+        {
+            _engine.ReleaseDevice(deviceId);
+            StatusMessage = "No hay perfil válido para asignar.";
+            return;
+        }
+
+        try
+        {
+            _engine.AssignPlayer(player.Slot, deviceId, profile);
+        }
+        catch (Exception ex)
+        {
+            _engine.ReleaseDevice(deviceId);
+            Log.Error($"No se pudo asignar el teclado {deviceId} al {player.Title}", ex);
+            StatusMessage = $"No se pudo asignar: {ex.Message}";
+            return;
+        }
+
+        SyncPlayersFromEngine();
+        StatusMessage = $"Teclado {deviceId} → {player.Title} con el perfil «{profile.Name}».";
+    }
+
+    public void UnassignPlayer(PlayerViewModel player)
+    {
+        if (_engine is null) return;
+        _engine.UnassignPlayer(player.Slot);
+        SyncPlayersFromEngine();
+        StatusMessage = $"{player.Title} ya no tiene teclado (su mando se desconectó).";
+    }
+
+    /// <summary>El jugador eligió otro perfil en el desplegable.</summary>
+    public void ApplyPlayerProfile(PlayerViewModel player)
+    {
+        if (_engine is null || player.DeviceId is not { } device || player.SelectedProfile?.Profile is not { } profile) return;
+
+        try
+        {
+            _engine.AssignPlayer(player.Slot, device, profile);
+            StatusMessage = $"{player.Title} ahora usa «{profile.Name}».";
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"No se pudo aplicar el perfil a {player.Title}", ex);
+            StatusMessage = $"No se pudo aplicar el perfil: {ex.Message}";
+        }
+    }
+
+    /// <summary>Copia al ViewModel qué teclado tiene cada jugador según el motor (la fuente de verdad).</summary>
+    private void SyncPlayersFromEngine()
+    {
+        foreach (var player in Players)
+        {
+            var device = _engine?.GetPlayerDevice(player.Slot);
+            player.DeviceId = device;
+            if (device is null) player.Buttons.Update(default);
+
+            var keyboard = Keyboards.FirstOrDefault(k => k.DeviceId == device);
+            player.KeyboardLabel = device is null ? "Sin teclado" : $"Teclado {device}";
+            player.KeyboardDetail = keyboard?.Model;
+        }
+
+        foreach (var keyboard in Keyboards)
+        {
+            keyboard.PlayerLabel = Players.FirstOrDefault(p => p.DeviceId == keyboard.DeviceId)?.Title;
+        }
+    }
+
+    // ------------------------------------------------------------------ teclados
+
+    [RelayCommand]
+    private void RefreshKeyboards()
+    {
+        if (_engine is null) return;
+
+        Keyboards.Clear();
+        foreach (var device in _engine.GetKeyboards()) Keyboards.Add(new KeyboardViewModel(device));
+        SyncPlayersFromEngine();
+    }
+
+    private void MarkActivity(int deviceId)
+    {
+        var keyboard = Keyboards.FirstOrDefault(k => k.DeviceId == deviceId);
+        if (keyboard is null)
+        {
+            RefreshKeyboards(); // teclado recién conectado
+            keyboard = Keyboards.FirstOrDefault(k => k.DeviceId == deviceId);
+            if (keyboard is null) return;
+        }
+
+        keyboard.LastActivity = DateTime.UtcNow;
+        keyboard.IsActive = true;
+    }
+
+    private void OnTimer()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var keyboard in Keyboards)
+        {
+            if (keyboard.IsActive && now - keyboard.LastActivity > TimeSpan.FromMilliseconds(250)) keyboard.IsActive = false;
+        }
+
+        if (_latencyDirty)
+        {
+            _latencyDirty = false;
+            var sorted = _recentLatencies.Order().ToList();
+            var median = sorted[sorted.Count / 2] * 1_000_000.0 / Stopwatch.Frequency;
+            var max = sorted[^1] * 1_000_000.0 / Stopwatch.Frequency;
+            LatencyText = $"Latencia (últimos {sorted.Count}): mediana {median:F0} µs · máx {max:F0} µs";
+        }
+    }
+
+    private void RecordLatency(long ticks)
+    {
+        if (_recentLatencies.Count == 200) _recentLatencies.RemoveAt(0);
+        _recentLatencies.Add(ticks);
+        _latencyDirty = true;
+    }
+
+    // ------------------------------------------------------------------ perfiles
+
+    private bool _skipDiscardConfirm;
+    private bool _revertingSelection;
+
+    partial void OnSelectedProfileChanged(ProfileItemViewModel? oldValue, ProfileItemViewModel? newValue)
+    {
+        if (_revertingSelection) return;
+
+        // El usuario hizo clic en otro perfil teniendo cambios sin guardar: preguntar.
+        if (!_skipDiscardConfirm && !ConfirmDiscardEditorChanges())
+        {
+            // Volver a seleccionar el anterior DESPUÉS de que la lista termine su propio cambio.
+            _revertingSelection = true;
+            Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+            {
+                SelectedProfile = oldValue;
+                _revertingSelection = false;
+            });
+            return;
+        }
+
+        Editor = newValue?.Profile is { } profile ? new ProfileEditorViewModel(this, profile, newValue.FilePath) : null;
+    }
+
+    /// <summary>Cambia la selección por código (ya confirmado o sin cambios que perder).</summary>
+    private void SelectProfileWithoutConfirm(ProfileItemViewModel? item)
+    {
+        _skipDiscardConfirm = true;
+        SelectedProfile = item;
+        _skipDiscardConfirm = false;
+    }
+
+    /// <summary>Al cambiar de perfil en la lista con cambios sin guardar, pregunta antes.</summary>
+    public bool ConfirmDiscardEditorChanges()
+    {
+        if (Editor is not { IsDirty: true }) return true;
+        return MessageBox.Show(
+            $"El perfil «{Editor.Name}» tiene cambios sin guardar. ¿Descartarlos?",
+            "KControl", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+    }
+
+    private void ReloadProfiles(string? selectPath = null)
+    {
+        var dir = ProfileLibrary.DefaultDirectory;
+        try
+        {
+            ProfileLibrary.EnsureDefaults(dir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("No se pudo crear el perfil de ejemplo", ex);
+        }
+
+        Profiles.Clear();
+        ValidProfiles.Clear();
+        foreach (var result in ProfileLibrary.LoadAll(dir))
+        {
+            var item = new ProfileItemViewModel(result);
+            Profiles.Add(item);
+            if (item.IsValid) ValidProfiles.Add(item);
+        }
+
+        // Los jugadores apuntan a objetos viejos: re-enlazar por archivo (y reaplicar si cambió el contenido).
+        foreach (var player in Players)
+        {
+            var path = player.SelectedProfile?.FilePath;
+            var match = ValidProfiles.FirstOrDefault(p => p.FilePath == path) ?? ValidProfiles.FirstOrDefault();
+            player.SuppressProfileApply = player.DeviceId is null;
+            player.SelectedProfile = match;
+            player.SuppressProfileApply = false;
+        }
+
+        var toSelect = selectPath ?? SelectedProfile?.FilePath;
+        SelectProfileWithoutConfirm(Profiles.FirstOrDefault(p => p.FilePath == toSelect) ?? Profiles.FirstOrDefault());
+    }
+
+    public void SaveProfile(ProfileEditorViewModel editor)
+    {
+        var profile = editor.Build();
+        try
+        {
+            var path = ProfileLibrary.Save(profile, ProfileLibrary.DefaultDirectory, editor.FilePath);
+            ReloadProfiles(path);
+            StatusMessage = $"Perfil «{profile.Name}» guardado. Los jugadores que lo usan ya tienen los cambios.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("No se pudo guardar el perfil", ex);
+            StatusMessage = $"No se pudo guardar: {ex.Message}";
+        }
+    }
+
+    public void RevertEditor()
+    {
+        if (SelectedProfile?.Profile is { } profile)
+        {
+            Editor = new ProfileEditorViewModel(this, profile, SelectedProfile.FilePath);
+        }
+        else
+        {
+            Editor = null;
+        }
+    }
+
+    [RelayCommand]
+    private void NewProfile()
+    {
+        if (!ConfirmDiscardEditorChanges()) return;
+        SelectProfileWithoutConfirm(null);
+        Editor = new ProfileEditorViewModel(this, DefaultProfiles.FightingWasd("Nuevo perfil"), filePath: null);
+        StatusMessage = "Perfil nuevo (basado en el de ejemplo). Cambia lo que quieras y pulsa Guardar.";
+    }
+
+    private bool HasSelectedProfile() => SelectedProfile is not null;
+
+    [RelayCommand(CanExecute = nameof(HasSelectedProfile))]
+    private void DuplicateProfile()
+    {
+        if (SelectedProfile?.Profile is not { } profile || !ConfirmDiscardEditorChanges()) return;
+
+        var copy = ProfileSerializer.Deserialize(ProfileSerializer.Serialize(profile)); // copia profunda
+        copy.Name = $"{profile.Name} (copia)";
+        SelectProfileWithoutConfirm(null);
+        Editor = new ProfileEditorViewModel(this, copy, filePath: null);
+        StatusMessage = "Copia creada. Pulsa Guardar para crear el archivo.";
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSelectedProfile))]
+    private void DeleteProfile()
+    {
+        if (SelectedProfile is not { } item) return;
+
+        var users = Players.Where(p => p.HasKeyboard && p.SelectedProfile?.FilePath == item.FilePath).Select(p => p.Title).ToList();
+        var warning = users.Count > 0 ? $"\n\nLo usan: {string.Join(", ", users)} (pasarán a usar otro perfil)." : "";
+        if (MessageBox.Show($"¿Borrar el perfil «{item.Name}» ({item.FileName})?{warning}", "KControl",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        ProfileLibrary.Delete(item.FilePath);
+        SelectProfileWithoutConfirm(null);
+        ReloadProfiles();
+        StatusMessage = $"Perfil «{item.Name}» borrado.";
+    }
+
+    [RelayCommand]
+    private void OpenProfilesFolder()
+    {
+        Directory.CreateDirectory(ProfilesDirectory);
+        Process.Start(new ProcessStartInfo("explorer.exe", ProfilesDirectory) { UseShellExecute = true });
+    }
+
+    [RelayCommand]
+    private void ReloadProfilesFromDisk()
+    {
+        if (!ConfirmDiscardEditorChanges()) return;
+        ReloadProfiles();
+        StatusMessage = "Perfiles recargados desde la carpeta.";
+    }
+
+    // ------------------------------------------------------------------ captura de teclas (editor)
+
+    public void BeginKeyCapture(BindingRowViewModel row)
+    {
+        if (_engine is null) return;
+
+        CancelOverlay();
+        _captureRow = row;
+        _engine.CaptureNextKey = true;
+        ShowOverlay(
+            $"Pulsa la tecla para «{row.Label}»",
+            "En cualquier teclado. La tecla no llegará a Windows.");
+    }
+
+    private void OnKeyCaptured(ushort keyCode)
+    {
+        var row = _captureRow;
+        _captureRow = null;
+        HideOverlay();
+        if (row is null || Editor is null) return;
+
+        Editor.AddKey(row, keyCode);
+    }
+
+    // ------------------------------------------------------------------ overlay
+
+    private void ShowOverlay(string title, string text)
+    {
+        OverlayTitle = title;
+        OverlayText = text;
+        IsOverlayVisible = true;
+    }
+
+    private void HideOverlay() => IsOverlayVisible = false;
+
+    [RelayCommand]
+    private void CancelOverlay()
+    {
+        if (_engine is not null)
+        {
+            _engine.IdentifyNewKeyboards = false;
+            _engine.CaptureNextKey = false;
+        }
+        _identifyingPlayer = null;
+        _captureRow = null;
+        HideOverlay();
+    }
+
+    public void Shutdown() => _timer.Stop();
+}

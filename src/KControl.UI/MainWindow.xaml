@@ -3,10 +3,438 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:KControl.UI"
+        xmlns:vm="clr-namespace:KControl.UI.ViewModels"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+        Title="KControl" Width="1100" Height="760" MinWidth="900" MinHeight="620"
+        WindowStartupLocation="CenterScreen">
 
+    <Window.Resources>
+
+        <!-- ======================= Tarjeta de un jugador ======================= -->
+        <DataTemplate x:Key="PlayerCard" DataType="{x:Type vm:PlayerViewModel}">
+            <Border Style="{StaticResource Card}" Margin="0,0,12,12" Padding="0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="4" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Border Background="{Binding AccentBrush}" CornerRadius="8,8,0,0" />
+
+                    <Grid Grid.Row="1" Margin="16,12,16,16">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Arriba: título y acciones -->
+                        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="12" Height="12" Fill="{Binding AccentBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Asignar teclado" Command="{Binding AssignKeyboardCommand}"
+                                    Style="{DynamicResource AccentButtonStyle}" />
+                            <Button Content="Quitar" Command="{Binding UnassignCommand}" Margin="8,0,0,0" />
+                        </StackPanel>
+
+                        <!-- Abajo izquierda: datos -->
+                        <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,16,0" VerticalAlignment="Center">
+                            <TextBlock Text="Teclado" Style="{StaticResource Caption}" />
+                            <TextBlock Text="{Binding KeyboardLabel}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding KeyboardDetail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding KeyboardDetail, Converter={StaticResource NullToCollapsed}}" />
+
+                            <TextBlock Text="Perfil" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+                            <ComboBox ItemsSource="{Binding DataContext.ValidProfiles, RelativeSource={RelativeSource AncestorType=Window}}"
+                                      SelectedItem="{Binding SelectedProfile}"
+                                      DisplayMemberPath="Name" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+
+                        <!-- Abajo derecha: el mando dibujado (se ilumina al pulsar). Viewbox lo escala para que quepa. -->
+                        <Viewbox Grid.Row="1" Grid.Column="1" Margin="0,12,0,0" Width="250" Stretch="Uniform" VerticalAlignment="Center">
+                        <Border VerticalAlignment="Center" Padding="10" CornerRadius="24"
+                                Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                Opacity="{Binding HasKeyboard, Converter={StaticResource BoolToOpacity}}">
+                            <Grid DataContext="{Binding}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Gatillos y bumpers -->
+                                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <Border Style="{StaticResource PadWideButton}" Tag="{Binding Buttons.LT}"><TextBlock Text="LT" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Style="{StaticResource PadWideButton}" Tag="{Binding Buttons.LB}"><TextBlock Text="LB" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <Border Style="{StaticResource PadWideButton}" Tag="{Binding Buttons.RB}"><TextBlock Text="RB" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Style="{StaticResource PadWideButton}" Tag="{Binding Buttons.RT}"><TextBlock Text="RT" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                </StackPanel>
+
+                                <!-- Cruceta -->
+                                <Grid Grid.Row="1" Grid.Column="0" Margin="0,6,0,0">
+                                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                    <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource PadButton}" Tag="{Binding Buttons.Up}"><TextBlock Text="▲" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource PadButton}" Tag="{Binding Buttons.Left}"><TextBlock Text="◀" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource PadButton}" Tag="{Binding Buttons.Right}"><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource PadButton}" Tag="{Binding Buttons.Down}"><TextBlock Text="▼" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                </Grid>
+
+                                <!-- Back / Start -->
+                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,6,10,0">
+                                    <Border Style="{StaticResource PadWideButton}" Tag="{Binding Buttons.Back}"><TextBlock Text="Back" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Style="{StaticResource PadWideButton}" Tag="{Binding Buttons.Start}"><TextBlock Text="Start" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                </StackPanel>
+
+                                <!-- Botones frontales (posición Xbox) -->
+                                <Grid Grid.Row="1" Grid.Column="2" Margin="0,6,0,0">
+                                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                    <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource PadRoundButton}" Tag="{Binding Buttons.Y}"><TextBlock Text="Y" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource PadRoundButton}" Tag="{Binding Buttons.X}"><TextBlock Text="X" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource PadRoundButton}" Tag="{Binding Buttons.B}"><TextBlock Text="B" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource PadRoundButton}" Tag="{Binding Buttons.A}"><TextBlock Text="A" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        </Viewbox>
+                    </Grid>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- ======================= Editor de perfil ======================= -->
+        <DataTemplate x:Key="ProfileEditor" DataType="{x:Type vm:ProfileEditorViewModel}">
+            <DockPanel>
+                <!-- Barra inferior: guardar / descartar -->
+                <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0"
+                        BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Descartar cambios" Command="{Binding RevertCommand}" Margin="0,0,8,0" />
+                            <Button Content="Guardar" Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}" MinWidth="100" />
+                        </StackPanel>
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource Caption}"
+                                   Text="● Cambios sin guardar" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                   Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibility}}" />
+                    </DockPanel>
+                </Border>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="Nombre" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxWidth="420" HorizontalAlignment="Left" MinWidth="300" />
+
+                        <Grid Margin="0,16,0,0" HorizontalAlignment="Left">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="24" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="SOCD horizontal (← + → a la vez)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{x:Static vm:ProfileEditorViewModel.SocdOptions}" DisplayMemberPath="Label"
+                                          SelectedValuePath="Mode" SelectedValue="{Binding SocdHorizontal}" MinWidth="220" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="SOCD vertical (↑ + ↓ a la vez)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{x:Static vm:ProfileEditorViewModel.SocdOptions}" DisplayMemberPath="Label"
+                                          SelectedValuePath="Mode" SelectedValue="{Binding SocdVertical}" MinWidth="220" />
+                            </StackPanel>
+                        </Grid>
+
+                        <CheckBox Margin="0,12,0,0" IsChecked="{Binding AllowWindowsShortcuts}"
+                                  Content="Permitir atajos de Windows (mantener Ctrl, Alt o Win convierte el teclado en teclado)" />
+
+                        <!-- Errores de validación -->
+                        <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="6"
+                                Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}"
+                                Visibility="{Binding HasErrors, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl ItemsSource="{Binding Errors}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+
+                        <TextBlock Text="{Binding Notice}" Margin="0,12,0,0" Style="{StaticResource Caption}"
+                                   Visibility="{Binding Notice, Converter={StaticResource NullToCollapsed}}" />
+
+                        <TextBlock Text="Botones del mando" Style="{StaticResource SectionTitle}" Margin="0,20,0,4" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,8"
+                                   Text="«+ Tecla» y pulsa la tecla en cualquier teclado. Una tecla solo puede tener un botón; un botón puede tener varias teclas." />
+
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:BindingRowViewModel}">
+                                    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontWeight="SemiBold" />
+
+                                            <ItemsControl Grid.Column="1" ItemsSource="{Binding Keys}" VerticalAlignment="Center">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Style="{StaticResource KeyChip}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding}" VerticalAlignment="Center" FontFamily="Consolas" />
+                                                                <Button Content="✕" Padding="6,0" Margin="6,0,0,0" FontSize="10" MinHeight="0" MinWidth="0"
+                                                                        Background="Transparent" BorderThickness="0" ToolTip="Quitar tecla"
+                                                                        Command="{Binding DataContext.RemoveKeyCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                        CommandParameter="{Binding}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                <Button Content="+ Tecla" Command="{Binding AddKeyCommand}" />
+                                                <Button Content="Limpiar" Command="{Binding ClearCommand}" Margin="6,0,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <Grid Margin="24,16,24,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- ======================= Cabecera ======================= -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="StatusPill" CornerRadius="16" Padding="14,6" VerticalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsGameModeEnabled}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource SystemFillColorSuccessBackgroundBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="10" Height="10" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsGameModeEnabled}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding GameModeText}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Content="{Binding ToggleGameModeText}" Command="{Binding ToggleGameModeCommand}" Margin="12,0,0,0" MinWidth="90"
+                            IsEnabled="{Binding IsEngineAvailable}" />
+                </StackPanel>
+
+                <StackPanel>
+                    <TextBlock Text="KControl" FontSize="28" FontWeight="SemiBold" />
+                    <TextBlock Style="{StaticResource Caption}">
+                        <Run Text="Activar / pausar:" /> <Run Text="{Binding GameModeHotkey, Mode=OneWay}" FontWeight="SemiBold" />
+                        <Run Text="   ·   Pánico:" /> <Run Text="{Binding PanicHotkey, Mode=OneWay}" FontWeight="SemiBold" />
+                        <Run Text="   ·   Atajos de Windows: mantén Ctrl, Alt o Win" />
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- ======================= Error de arranque ======================= -->
+            <Border Grid.Row="1" Margin="0,0,0,12" Padding="16,12" CornerRadius="8"
+                    Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}"
+                    Visibility="{Binding StartupError, Converter={StaticResource NullToCollapsed}}">
+                <StackPanel>
+                    <TextBlock Text="No se pudo iniciar KControl" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <TextBlock Text="{Binding StartupError}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
+                               Text="Instala el driver que falta (ver README.md), reinicia si hace falta y vuelve a abrir KControl." />
+                </StackPanel>
+            </Border>
+
+            <!-- ======================= Pestañas ======================= -->
+            <TabControl Grid.Row="2" IsEnabled="{Binding IsEngineAvailable}">
+
+                <!-- Jugadores -->
+                <TabItem Header="Jugadores">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,12,0,0">
+                        <ItemsControl ItemsSource="{Binding Players}" ItemTemplate="{StaticResource PlayerCard}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Perfiles -->
+                <TabItem Header="Perfiles">
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="280" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Style="{StaticResource Card}" Padding="8">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Bottom" Margin="4,8,4,4">
+                                    <UniformGrid Columns="3">
+                                        <Button Content="Nuevo" Command="{Binding NewProfileCommand}" Margin="0,0,4,0" HorizontalAlignment="Stretch" />
+                                        <Button Content="Duplicar" Command="{Binding DuplicateProfileCommand}" Margin="2,0" HorizontalAlignment="Stretch" />
+                                        <Button Content="Borrar" Command="{Binding DeleteProfileCommand}" Margin="4,0,0,0" HorizontalAlignment="Stretch" />
+                                    </UniformGrid>
+                                    <UniformGrid Columns="2" Margin="0,6,0,0">
+                                        <Button Content="Abrir carpeta" Command="{Binding OpenProfilesFolderCommand}" Margin="0,0,3,0" HorizontalAlignment="Stretch" />
+                                        <Button Content="Recargar" Command="{Binding ReloadProfilesFromDiskCommand}" Margin="3,0,0,0" HorizontalAlignment="Stretch" />
+                                    </UniformGrid>
+                                </StackPanel>
+                                <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                                         Background="Transparent" BorderThickness="0">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:ProfileItemViewModel}">
+                                            <StackPanel Margin="0,4">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource Card}">
+                            <Grid>
+                                <!-- Editor -->
+                                <ContentControl Content="{Binding Editor}" ContentTemplate="{StaticResource ProfileEditor}"
+                                                Visibility="{Binding Editor, Converter={StaticResource NullToCollapsed}}" />
+
+                                <!-- Archivo que no se pudo leer -->
+                                <StackPanel Visibility="{Binding Editor, Converter={StaticResource NotNullToCollapsed}}">
+                                    <TextBlock Text="Elige un perfil de la lista o crea uno nuevo." Style="{StaticResource Caption}" FontSize="14"
+                                               Visibility="{Binding SelectedProfile, Converter={StaticResource NotNullToCollapsed}}" />
+                                    <StackPanel Visibility="{Binding SelectedProfile, Converter={StaticResource NullToCollapsed}}">
+                                        <TextBlock Text="{Binding SelectedProfile.FileName}" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock Text="Este archivo no se puede abrir en el editor:" />
+                                        <TextBlock Text="{Binding SelectedProfile.ErrorsText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0"
+                                                   Text="Corrígelo a mano («Abrir carpeta») y pulsa «Recargar», o bórralo." />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </TabItem>
+
+                <!-- Teclados -->
+                <TabItem Header="Teclados">
+                    <DockPanel Margin="0,12,0,0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Content="Actualizar lista" Command="{Binding RefreshKeyboardsCommand}" />
+                            <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" FontSize="13"
+                                       Text="Pulsa una tecla y mira qué fila se enciende. Un mismo teclado físico puede aparecer varias veces (teclas normales, multimedia, macros...)." />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Keyboards}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:KeyboardViewModel}">
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="16,10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="110" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Fill" Value="{DynamicResource ControlStrongFillColorDisabledBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                    <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                                <TextBlock Grid.Column="1" Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="{Binding Model}" />
+                                                    <TextBlock Text="{Binding HardwareId}" Style="{StaticResource Caption}" FontFamily="Consolas" />
+                                                </StackPanel>
+                                                <Border Grid.Column="3" CornerRadius="12" Padding="10,3" VerticalAlignment="Center"
+                                                        Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                                        Visibility="{Binding PlayerLabel, Converter={StaticResource NullToCollapsed}}">
+                                                    <TextBlock Text="{Binding PlayerLabel}" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" FontWeight="SemiBold" />
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+
+            <!-- ======================= Barra de estado ======================= -->
+            <DockPanel Grid.Row="3" Margin="0,10,0,0">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding LatencyText}" Style="{StaticResource Caption}" />
+                <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,0,16,0" />
+            </DockPanel>
+        </Grid>
+
+        <!-- ======================= Overlay "pulsa una tecla" ======================= -->
+        <Grid Background="#99000000" Visibility="{Binding IsOverlayVisible, Converter={StaticResource BoolToVisibility}}">
+            <Border Style="{StaticResource Card}" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="32,24" MaxWidth="520">
+                <StackPanel>
+                    <TextBlock Text="⌨" FontSize="40" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding OverlayTitle}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
+                               TextAlignment="Center" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding OverlayText}" Style="{StaticResource Caption}" FontSize="13"
+                               TextAlignment="Center" Margin="0,8,0,0" />
+                    <Button Content="Cancelar" Command="{Binding CancelOverlayCommand}" HorizontalAlignment="Center" Margin="0,20,0,0" MinWidth="120" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

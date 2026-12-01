@@ -1,17 +1,35 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- UI: WPF. Orquesta Input + Output + Core. Se desarrolla en la Fase 5. -->
+  <!-- UI: app de escritorio WPF. Orquesta Input + Output + Core. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- Solo para el icono de la bandeja del sistema (NotifyIcon) y dibujar el icono (System.Drawing). -->
+    <UseWindowsForms>true</UseWindowsForms>
     <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>KControl</AssemblyName>
+    <RootNamespace>KControl.UI</RootNamespace>
+    <Product>KControl</Product>
+    <Description>Varios teclados como mandos Xbox 360 independientes.</Description>
   </PropertyGroup>
+
+  <!-- WPF y WinForms tienen clases con el mismo nombre (Application, MessageBox, Color...).
+       Quitamos los "using" automáticos de WinForms para que por defecto se usen los de WPF. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\KControl.Core\KControl.Core.csproj" />
     <ProjectReference Include="..\KControl.Input\KControl.Input.csproj" />
     <ProjectReference Include="..\KControl.Output\KControl.Output.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
 </Project>

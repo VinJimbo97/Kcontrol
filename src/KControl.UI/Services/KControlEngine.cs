@@ -1,0 +1,198 @@
+using System.Diagnostics;
+using System.Threading.Channels;
+using KControl.Core.Input;
+using KControl.Core.Mapping;
+using KControl.Core.Output;
+using KControl.Core.Profiles;
+using KControl.Input.Interception;
+using KControl.Output.ViGEm;
+
+namespace KControl.UI.Services;
+
+public enum EngineEventKind
+{
+    /// <summary>Se pulsó una tecla en un teclado (para el indicador de actividad).</summary>
+    KeyActivity,
+    KeyboardIdentified,
+    ControllerUpdated,
+    Panic,
+    GameModeToggled,
+    KeyCaptured,
+}
+
+/// <summary>Lo que el hilo de input le cuenta a la UI. Struct: no crea basura por tecla.</summary>
+public readonly record struct EngineEvent(
+    EngineEventKind Kind, int DeviceId, ushort KeyCode, ControllerButtonSet Buttons, long LatencyTicks);
+
+/// <summary>
+/// El "motor" de la app: une Interception (entrada), ViGEm (mandos) y el <see cref="InputRouter"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// La UI nunca toca el hilo de input directamente: este le manda <see cref="EngineEvent"/> por un
+/// <see cref="Channel{T}"/> y la UI los lee a su ritmo (<see cref="Events"/>). Si la UI se atasca,
+/// el hilo de input sigue a toda velocidad: escribir en un canal sin límite nunca bloquea.
+/// </para>
+/// <para>
+/// Los métodos públicos (asignar jugadores, etc.) se llaman desde el hilo de la UI.
+/// </para>
+/// </remarks>
+public sealed class KControlEngine : IDisposable
+{
+    public const int MaxPlayers = IVirtualControllerHost.MaxControllers;
+
+    private readonly InterceptionInputSource _source;
+    private readonly ViGEmControllerHost _host;
+    private readonly InputRouter _router = new();
+    private readonly IVirtualController[] _pads = new IVirtualController[MaxPlayers];
+    private readonly bool[] _padConnected = new bool[MaxPlayers];
+    private readonly int?[] _playerDevice = new int?[MaxPlayers];
+    private readonly Channel<EngineEvent> _events = Channel.CreateUnbounded<EngineEvent>(new UnboundedChannelOptions
+    {
+        SingleReader = true,
+        SingleWriter = true,
+    });
+
+    private KControlEngine(InterceptionInputSource source, ViGEmControllerHost host)
+    {
+        _source = source;
+        _host = host;
+        for (var i = 0; i < MaxPlayers; i++) _pads[i] = host.CreateXbox360Controller();
+    }
+
+    /// <summary>Abre los drivers y empieza a capturar (sin bloquear nada hasta asignar jugadores).</summary>
+    /// <exception cref="InterceptionNotAvailableException">Falta Interception.</exception>
+    /// <exception cref="VirtualControllerNotAvailableException">Falta ViGEmBus.</exception>
+    public static KControlEngine Start()
+    {
+        var source = new InterceptionInputSource();
+        ViGEmControllerHost host;
+        try
+        {
+            host = new ViGEmControllerHost();
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
+
+        var engine = new KControlEngine(source, host);
+        source.Start(engine.OnKey);
+        return engine;
+    }
+
+    public ChannelReader<EngineEvent> Events => _events.Reader;
+
+    public Exception? LastInputError => _source.LastHandlerError;
+
+    public bool GameModeEnabled
+    {
+        get => _router.Enabled;
+        set => _router.Enabled = value;
+    }
+
+    public bool IdentifyNewKeyboards
+    {
+        set => _router.IdentifyNewKeyboards = value;
+    }
+
+    public bool CaptureNextKey
+    {
+        set => _router.CaptureNextKey = value;
+    }
+
+    public IReadOnlyList<KeyboardDevice> GetKeyboards() => _source.GetKeyboards();
+
+    public int? GetPlayerDevice(int slot) => _playerDevice[slot];
+
+    /// <summary>
+    /// Asigna un teclado y un perfil a un jugador (0–3). Si el teclado era de otro jugador, se le quita.
+    /// Conecta el mando del jugador si aún no lo estaba (tarda unos milisegundos).
+    /// </summary>
+    /// <exception cref="ProfileValidationException">Perfil con errores.</exception>
+    public void AssignPlayer(int slot, int deviceId, Profile profile)
+    {
+        // Validar ANTES de tocar nada: si el perfil es inválido, todo queda como estaba.
+        var errors = ProfileValidator.Validate(profile);
+        if (errors.Count > 0) throw new ProfileValidationException(profile.Name, errors);
+
+        for (var other = 0; other < MaxPlayers; other++)
+        {
+            if (other != slot && _playerDevice[other] == deviceId) UnassignPlayer(other);
+        }
+
+        if (_playerDevice[slot] is { } previous && previous != deviceId)
+        {
+            _router.Unassign(previous);
+        }
+
+        if (!_padConnected[slot])
+        {
+            _pads[slot].Connect();
+            _padConnected[slot] = true;
+        }
+
+        _router.Assign(deviceId, profile, _pads[slot]);
+        _playerDevice[slot] = deviceId;
+    }
+
+    /// <summary>Quita el teclado del jugador y desconecta su mando (el juego deja de verlo).</summary>
+    public void UnassignPlayer(int slot)
+    {
+        if (_playerDevice[slot] is { } device) _router.Unassign(device);
+        _playerDevice[slot] = null;
+
+        if (_padConnected[slot])
+        {
+            // Un mando desconectado no se reutiliza: creamos uno nuevo para la próxima vez.
+            _pads[slot].Dispose();
+            _pads[slot] = _host.CreateXbox360Controller();
+            _padConnected[slot] = false;
+        }
+    }
+
+    /// <summary>Libera un teclado identificado que al final no se usó.</summary>
+    public void ReleaseDevice(int deviceId)
+    {
+        for (var slot = 0; slot < MaxPlayers; slot++)
+        {
+            if (_playerDevice[slot] == deviceId) return; // es de un jugador: no tocar
+        }
+        _router.Unassign(deviceId);
+    }
+
+    public void Dispose()
+    {
+        // Orden importante: primero parar la captura (deja de bloquear), luego quitar los mandos.
+        _source.Stop();
+        foreach (var pad in _pads) pad.Dispose();
+        _host.Dispose();
+        _source.Dispose();
+        _events.Writer.TryComplete();
+    }
+
+    /// <summary>HILO DE INPUT. Nada lento aquí: decidir y encolar un struct.</summary>
+    private InputDecision OnKey(in KeyEvent e)
+    {
+        var decision = _router.Process(e, out var result);
+
+        var kind = result.Kind switch
+        {
+            RouteResultKind.KeyboardIdentified => EngineEventKind.KeyboardIdentified,
+            RouteResultKind.ControllerUpdated => EngineEventKind.ControllerUpdated,
+            RouteResultKind.Panic => EngineEventKind.Panic,
+            RouteResultKind.GameModeToggled => EngineEventKind.GameModeToggled,
+            RouteResultKind.KeyCaptured => EngineEventKind.KeyCaptured,
+            _ => EngineEventKind.KeyActivity,
+        };
+
+        if (kind != EngineEventKind.KeyActivity || e.IsKeyDown)
+        {
+            var latency = kind == EngineEventKind.ControllerUpdated ? Stopwatch.GetTimestamp() - e.Timestamp : 0;
+            _events.Writer.TryWrite(new EngineEvent(kind, e.DeviceId, e.KeyCode, result.Buttons, latency));
+        }
+
+        return decision;
+    }
+}
