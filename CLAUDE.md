@@ -56,29 +56,37 @@ Reglas de dependencias:
 
 ## Fases del proyecto
 
-- [x] **Fase 0 · Preparación**: repo Git, solución con la estructura de arriba, drivers instalados. *(Interception instalado; ViGEmBus pendiente para la Fase 3.)*
+- [x] **Fase 0 · Preparación**: repo Git, solución con la estructura de arriba, drivers instalados. *(Interception y ViGEmBus instalados.)*
 - [x] **Fase 1 · Detección**: prototipo de consola que liste los teclados y muestre `Teclado X presionó Y`. *(Confirmado por el usuario: notebook = Teclado 1, USB = Teclado 5.)*
 - [x] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo. *(Confirmado por el usuario: bloqueo, pánico y Ctrl+C funcionan.)*
-- [ ] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real. *(Código hecho: `ViGEmControllerHost` + `Xbox360VirtualController` en Output, modo `pad` en el prototipo con medición de latencia; falta instalar ViGEmBus y prueba del usuario.)*
-- [ ] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable.
+- [x] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real. *(Confirmado por el usuario: joy.cpl, 2 teclados → 2 mandos, Guilty Gear Strive vía Steam, atajos de Windows.)*
+- [ ] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable. *(Código hecho: Core/Profiles + Core/Mapping con 109 tests; el modo `pad` ya usa perfiles. Falta prueba del usuario.)*
 - [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar.
 - [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión.
 - [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
 
-**Fase actual: Fase 3 (pendiente de instalar ViGEmBus y prueba del usuario).**
+**Fase actual: Fase 4 (pendiente de prueba del usuario).**
 
 Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
 - Las teclas viajan como `struct KeyEvent` (sin asignaciones en el camino caliente); el handler recibe `in KeyEvent` y devuelve `Pass`/`Block`.
 - El hilo de input reenvía la tecla ante cualquier excepción del handler y quita el filtro en `finally`.
 - Bloqueo sin teclas pegadas: la liberación de una tecla (y su auto-repetición) recibe SIEMPRE la misma decisión que su pulsación (`KeyBlocker`).
-- Atajos de Windows en teclados-mando (pedido por el usuario tras probar Guilty Gear Strive): Ctrl, Alt y Win (izq./der.) nunca se bloquean, y mientras uno está mantenido el teclado vuelve a ser teclado (Alt+F4, Alt+Tab, Win+D, Alt+Enter...). Si un perfil mapea una de esas teclas a un botón, se quita con `KeyBlocker.SetShortcutModifier(key, false)` (en la Fase 4 esto debe salir del perfil). Un atajo no cuenta como "pulsa una tecla para elegir teclado".
+- Atajos de Windows en teclados-mando (pedido por el usuario tras probar Guilty Gear Strive): Ctrl, Alt y Win (izq./der.) nunca se bloquean, y mientras uno está mantenido el teclado vuelve a ser teclado (Alt+F4, Alt+Tab, Win+D, Alt+Enter...). Si un perfil mapea una de esas teclas a un botón, deja de ser atajo SOLO en ese teclado (`CompiledProfile.ShortcutModifiers` → `KeyBlocker.SetShortcutModifiers(device, ...)`); `allowWindowsShortcuts: false` los quita todos. Un atajo no cuenta como "pulsa una tecla para elegir teclado".
 - Pánico = Ctrl+Alt+Esc en un mismo teclado (cualquiera, también el bloqueado); se revisa antes de decidir el bloqueo y el Esc se consume.
 - Mando virtual: estado propio (`ushort` de botones + 2 bytes de gatillos) enviado con `SetButtonsFull` + `SubmitReport`, `AutoSubmitReport = false`. Gatillos tratados como digitales (0/255). Solo mueven el mando las teclas que el `KeyBlocker` bloqueó (pulsación/liberación siempre en pareja).
 - Latencia medida desde que llega la tecla a nuestro proceso (`KeyEvent.Timestamp`) hasta después de `SubmitReport`.
   - Primera medición (1 mando, 54 cambios de botón, build Debug): mín 19,6 µs · mediana 142,8 µs · máx 11 535 µs (un solo pico, probablemente arranque en frío: JIT / primera llamada al driver). Revisar en la Fase 6 (warm-up, build Release, `SubmitReport` por separado).
-- Modo `pad` multi-jugador: cada teclado que pulsa una tecla se une como mando siguiente (máx. 4). Los mandos se crean al inicio y se conectan en el hilo principal (Connect tarda ms); el hilo de input solo los usa cuando `ready[slot]` (Volatile) es true.
-- `0xE02A` / `0xE036` son "FakeShift" (PrintScreen y otras teclas los envían antes de su código real): en la Fase 4 hay que ignorarlos al mapear y al asignar teclas.
+- Modo `pad` multi-jugador: cada teclado que pulsa una tecla se une como mando siguiente (máx. 4). `InputRouter.IdentifyNewKeyboards` reserva (bloquea) el teclado y lo informa; el hilo principal conecta el mando (tarda ms) y llama a `Assign`. Mando N usa el perfil N (orden alfabético de archivo; si faltan, el primero).
+- `0xE02A` / `0xE036` son "FakeShift" (PrintScreen y otras teclas los envían antes de su código real): `ProfileValidator` rechaza asignarlos.
+- Fase 4 · perfiles:
+  - Perfiles JSON en `%APPDATA%\KControl\profiles\*.json` (se crea `fighting-wasd.json` si no hay ninguno). Teclas por nombre de `KeyCodes` ("W", "Up", "Numpad8") o hex ("0xE048"); enums como texto; se permiten comentarios y comas finales.
+  - El perfil NO guarda el teclado: se asigna en ejecución con "pulsa una tecla". Un mismo perfil puede usarse en varios teclados.
+  - Validación solo intra-perfil: tecla desconocida, tecla repetida (también escrita distinto: "w"/"W"/"0x11"), FakeShift, sin teclas, sin nombre. Dos teclas → mismo botón SÍ se permite (contador por botón).
+  - Teclas sin botón en un teclado-mando: se bloquean (no llegan al juego) salvo atajos.
+  - SOCD por eje (`socd.horizontal` / `socd.vertical`): `Neutral` (por defecto) o `LastWins`.
+  - `InputRouter` protege su estado con `System.Threading.Lock` (Process en el hilo de input; Assign/Unassign/Enabled desde la UI). Compilar perfiles y conectar mandos se hace fuera del lock.
+  - Las auto-repeticiones no tocan el mando (`KeyBlocker.Process(..., out isRepeat)`).
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
 ## Reglas de rendimiento (muy importante: fighting games = latencia crítica)
@@ -117,7 +125,7 @@ Decisiones tomadas:
 
 ## Siguiente tarea para Claude
 
-1. Cuando el usuario confirme la Fase 3 (`dotnet run --project tools/KControl.Prototype -- pad`, joy.cpl y un juego real), marcarla como hecha.
-2. Fase 4 · Motor de perfiles: modelo `Profile` (DeviceId/HardwareId, mando, diccionario tecla → botón), JSON, validación intra-perfil, SOCD configurable (neutral / última gana), tabla precalculada al activar. Todo en Core con tests.
+1. Cuando el usuario confirme la Fase 4 (editar un perfil JSON, 2 perfiles distintos, SOCD Neutral vs LastWins), marcarla como hecha.
+2. Fase 5 · UI (WPF): lista de teclados, "pulsa una tecla en tu teclado" (`InputRouter.IdentifyNewKeyboards`), editor de perfiles/remapeo, bandeja del sistema, atajo global de activar/pausar (`InputRouter.Enabled`, ej. Ctrl+Alt+F12).
 
 Instalación de drivers y verificación: ver `README.md`.

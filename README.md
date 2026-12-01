@@ -67,7 +67,7 @@ El prototipo tiene un modo por fase (sin argumento muestra un menú):
 |---|---|---|
 | Detección (Fase 1) | `-- detect` | Muestra `Teclado X presionó Y`. No bloquea nada. |
 | Bloqueo (Fase 2) | `-- block` | El primer teclado en el que pulses queda bloqueado. |
-| Mando (Fase 3) | `-- pad` | El primer teclado en el que pulses se bloquea y se convierte en un mando Xbox 360 (requiere ViGEmBus). |
+| Mandos (Fases 3–4) | `-- pad` | Cada teclado en el que pulses se bloquea y se convierte en un mando Xbox 360 (hasta 4), según los perfiles JSON. Requiere ViGEmBus. |
 
 Ejemplo: `dotnet run --project tools/KControl.Prototype -- pad`
 
@@ -80,6 +80,37 @@ vuelve a ser un teclado normal: `Alt+F4`, `Alt+Tab`, `Win+D`, `Alt+Enter`... fun
 Es normal ver **más "teclados" que teclados físicos**: muchos teclados gaming exponen varias
 interfaces de teclado (teclas normales, teclas multimedia, macros...). Pulsa una tecla en cada
 teclado y fíjate qué número aparece: ese es el que importa.
+
+## Perfiles
+
+Cada perfil es un archivo `.json` en `%APPDATA%\KControl\profiles\` (pega esa ruta en el Explorador).
+La primera vez se crea `fighting-wasd.json`. El **mando 1** usa el primer perfil (orden alfabético),
+el **mando 2** el segundo, etc.; si hay menos perfiles que mandos, se repite el primero.
+
+```jsonc
+{
+  "name": "Fighting (WASD)",
+  "allowWindowsShortcuts": true,          // Ctrl/Alt/Win sin asignar = atajos de Windows
+  "socd": {
+    "horizontal": "Neutral",              // Izq.+Der.:  "Neutral" (ninguna) o "LastWins" (gana la última)
+    "vertical": "Neutral"                 // Arr.+Abajo: igual
+  },
+  "bindings": [
+    { "key": "W", "button": "DPadUp" },
+    { "key": "A", "button": "DPadLeft" }
+    // ...
+  ]
+}
+```
+
+- **Teclas** (por posición física, como en un teclado QWERTY inglés): `A`–`Z`, `0`–`9`, `Space`, `Enter`,
+  `Backspace`, `Tab`, `Esc`, `LeftShift`, `LeftCtrl`, `LeftAlt`, `Up`/`Down`/`Left`/`Right`, `Numpad0`–`Numpad9`,
+  `F1`–`F12`, `Semicolon` (la Ñ), `Comma`, `Period`, `Slash`, `IntlBackslash` (la tecla `< >`)...
+  Si no sabes el nombre, usa el modo `detect`: muestra el nombre de cada tecla que pulses.
+- **Botones:** `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `A`, `B`, `X`, `Y`, `LeftShoulder`, `RightShoulder`,
+  `LeftTrigger`, `RightTrigger`, `Back`, `Start`, `LeftThumb`, `RightThumb`, `Guide`.
+- Una tecla solo puede tener un botón; un botón sí puede tener varias teclas.
+- Si un perfil tiene errores, el prototipo los muestra al arrancar y lo ignora.
 
 ## Estructura
 
