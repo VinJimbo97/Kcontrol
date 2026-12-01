@@ -38,6 +38,61 @@ public static class ProfileLibrary
         return true;
     }
 
+    /// <summary>
+    /// Guarda un perfil. Si <paramref name="existingPath"/> es null crea un archivo nuevo con un nombre
+    /// derivado del nombre del perfil (sin repetir uno existente). Devuelve la ruta usada.
+    /// </summary>
+    public static string Save(Profile profile, string directory, string? existingPath = null)
+    {
+        var path = existingPath ?? UniquePath(directory, ToFileName(profile.Name));
+        ProfileSerializer.Save(profile, path);
+        return path;
+    }
+
+    public static void Delete(string path)
+    {
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    /// <summary>"Guilty Gear – Jugador 1" → "guilty-gear-jugador-1.json" (sin tildes ni caracteres raros).</summary>
+    public static string ToFileName(string? profileName)
+    {
+        var normalized = (profileName ?? "").Normalize(System.Text.NormalizationForm.FormD);
+        var builder = new System.Text.StringBuilder();
+        var lastWasDash = true; // evita guion al principio
+
+        foreach (var c in normalized)
+        {
+            // FormD separa "á" en "a" + tilde; las tildes son NonSpacingMark y se descartan.
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                builder.Append(char.ToLowerInvariant(c));
+                lastWasDash = false;
+            }
+            else if (!lastWasDash)
+            {
+                builder.Append('-');
+                lastWasDash = true;
+            }
+        }
+
+        var slug = builder.ToString().TrimEnd('-');
+        return (slug.Length == 0 ? "perfil" : slug) + ".json";
+    }
+
+    private static string UniquePath(string directory, string fileName)
+    {
+        var path = Path.Combine(directory, fileName);
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        for (var i = 2; File.Exists(path); i++)
+        {
+            path = Path.Combine(directory, $"{stem}-{i}.json");
+        }
+        return path;
+    }
+
     private static ProfileLoadResult LoadOne(string file)
     {
         try

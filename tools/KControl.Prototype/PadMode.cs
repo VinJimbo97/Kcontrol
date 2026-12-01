@@ -77,7 +77,7 @@ internal static class PadMode
 
                     case RouteResultKind.Panic:
                         ConsoleUi.WriteLine(ConsoleColor.Red,
-                            $"¡PÁNICO! ({PanicKeyDetector.Description} en el teclado {result.DeviceId}) → botones soltados, liberando teclados.");
+                            $"¡PÁNICO! ({InputRouter.PanicHotkey} en el teclado {result.DeviceId}) → botones soltados, liberando teclados.");
                         return 0;
                 }
             }
@@ -167,7 +167,7 @@ internal static class PadMode
         ConsoleUi.WriteLine(ConsoleColor.Yellow,
             $"Pulsa una tecla en CADA teclado que quieras usar como mando (hasta {MaxPads}). El orden decide el número de mando y su perfil.");
         ConsoleUi.WriteLine(ConsoleColor.Yellow,
-            $"Pánico: {PanicKeyDetector.Description} en cualquier teclado. Salir: Ctrl+C. Atajos: mantén Ctrl, Alt o Win.");
+            $"Pánico: {InputRouter.PanicHotkey} en cualquier teclado. Salir: Ctrl+C. Atajos: mantén Ctrl, Alt o Win.");
         Console.WriteLine("Abre joy.cpl (Win+R → joy.cpl) para ver los mandos.");
         ConsoleUi.Separator();
     }

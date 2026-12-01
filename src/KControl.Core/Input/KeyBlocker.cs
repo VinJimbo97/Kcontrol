@@ -111,11 +111,25 @@ public sealed class KeyBlocker
         deviceId > 0 && deviceId <= _maxDeviceId
         && _isShortcutModifier[deviceId * KeysPerDevice + KeyCodes.ToDenseIndex(keyCode)];
 
-    public InputDecision Process(in KeyEvent keyEvent) => Process(keyEvent, out _);
+    public InputDecision Process(in KeyEvent keyEvent) => Process(keyEvent, forceBlock: false, out _);
+
+    public InputDecision Process(in KeyEvent keyEvent, out bool isRepeat) => Process(keyEvent, forceBlock: false, out isRepeat);
+
+    /// <summary>¿Está esta tecla pulsada ahora mismo en este teclado?</summary>
+    public bool IsHeld(int deviceId, ushort keyCode)
+    {
+        if (deviceId <= 0 || deviceId > _maxDeviceId) return false;
+        var index = KeyCodes.ToDenseIndex(keyCode);
+        return (_held[deviceId * WordsPerDevice + (index >> 6)] & (1UL << (index & 63))) != 0;
+    }
 
     /// <param name="keyEvent">La tecla.</param>
+    /// <param name="forceBlock">
+    /// Bloquear esta pulsación pase lo que pase (y por tanto también su liberación). Se usa cuando
+    /// la tecla la "consume" la app: "pulsa una tecla para asignarla", "pulsa una tecla en tu teclado".
+    /// </param>
     /// <param name="isRepeat">True si es una auto-repetición (pulsación de una tecla que ya estaba pulsada).</param>
-    public InputDecision Process(in KeyEvent keyEvent, out bool isRepeat)
+    public InputDecision Process(in KeyEvent keyEvent, bool forceBlock, out bool isRepeat)
     {
         isRepeat = false;
         var device = keyEvent.DeviceId;
@@ -134,7 +148,7 @@ public sealed class KeyBlocker
                 return (_heldBlocked[word] & mask) != 0 ? InputDecision.Block : InputDecision.Pass;
             }
 
-            var block = _enabled
+            var block = forceBlock || _enabled
                 && Volatile.Read(ref _blockedDevices[device])
                 && !_isShortcutModifier[device * KeysPerDevice + index] // los modificadores nunca se bloquean
                 && !IsShortcutModifierHeld(device);                       // con uno mantenido, el teclado es teclado

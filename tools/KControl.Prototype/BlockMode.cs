@@ -23,7 +23,7 @@ internal static class BlockMode
     public static async Task RunAsync(IInputSource source, IReadOnlyList<KeyboardDevice> keyboards, CancellationToken cancellationToken)
     {
         var blocker = new KeyBlocker();
-        var panic = new PanicKeyDetector();
+        var panic = new CtrlAltHotkeyDetector(CtrlAltHotkeyDetector.Esc);
         var selectedDevice = 0; // solo lo toca el hilo de input
 
         var channel = Channel.CreateUnbounded<Report>(new UnboundedChannelOptions
@@ -76,13 +76,13 @@ internal static class BlockMode
                         ConsoleUi.WriteLine(ConsoleColor.Red, $"Teclado {e.DeviceId} BLOQUEADO ({hardwareId}).");
                         Console.WriteLine("Sus teclas ya no llegan a Windows; los demás teclados siguen normales.");
                         Console.WriteLine("Prueba a escribir en el Bloc de notas con los dos teclados.");
-                        ConsoleUi.WriteLine(ConsoleColor.Yellow, $"Pánico: {PanicKeyDetector.Description} en cualquier teclado. Salir: Ctrl+C.");
+                        ConsoleUi.WriteLine(ConsoleColor.Yellow, $"Pánico: {panic.Description} en cualquier teclado. Salir: Ctrl+C.");
                         Console.WriteLine("Atajos: manteniendo Ctrl, Alt o Win, el teclado bloqueado vuelve a ser teclado.");
                         ConsoleUi.Separator();
                         break;
 
                     case ReportKind.Panic:
-                        ConsoleUi.WriteLine(ConsoleColor.Red, $"¡PÁNICO! ({PanicKeyDetector.Description} en el teclado {e.DeviceId}) → bloqueo desactivado, liberando teclados.");
+                        ConsoleUi.WriteLine(ConsoleColor.Red, $"¡PÁNICO! ({panic.Description} en el teclado {e.DeviceId}) → bloqueo desactivado, liberando teclados.");
                         return;
 
                     case ReportKind.Key:

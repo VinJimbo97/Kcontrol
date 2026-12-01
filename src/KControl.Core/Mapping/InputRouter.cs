@@ -18,6 +18,12 @@ public enum RouteResultKind
 
     /// <summary>Se pulsó la tecla de pánico: todo suelto y bloqueo desactivado.</summary>
     Panic,
+
+    /// <summary>Se pulsó el atajo de modo juego: <see cref="InputRouter.Enabled"/> cambió.</summary>
+    GameModeToggled,
+
+    /// <summary>Se capturó una tecla (modo "pulsa la tecla que quieres asignar"). La tecla se consumió.</summary>
+    KeyCaptured,
 }
 
 /// <param name="Kind">Qué pasó.</param>
@@ -32,6 +38,8 @@ public readonly record struct RouteResult(RouteResultKind Kind, int DeviceId, Co
 /// <para>Orden en cada tecla:</para>
 /// <list type="number">
 ///   <item>Pánico (Ctrl+Alt+Esc en cualquier teclado) → suelta todo y desactiva el bloqueo.</item>
+///   <item>Modo juego (Ctrl+Alt+F12 en cualquier teclado) → activa/pausa.</item>
+///   <item>Captura de tecla (editor de perfiles): si está activa, la siguiente tecla se consume y se informa.</item>
 ///   <item>Identificación: si está activa, el primer teclado nuevo que pulse algo queda reservado.</item>
 ///   <item><see cref="KeyBlocker"/>: decide Pass/Block (teclas pegadas y atajos de Windows).</item>
 ///   <item>Si se bloqueó y el teclado tiene perfil: tabla del perfil → SOCD → mando.</item>
@@ -52,20 +60,40 @@ public sealed class InputRouter
     private readonly Lock _sync = new();
     private readonly int _maxDeviceId;
     private readonly KeyBlocker _blocker;
-    private readonly PanicKeyDetector _panic;
+    private readonly CtrlAltHotkeyDetector _panic;
+    private readonly CtrlAltHotkeyDetector _gameModeToggle;
     private readonly DeviceSlot?[] _slots;
     private readonly bool[] _reserved;
     private bool _enabled = true;
     private bool _identifyNewKeyboards;
+    private bool _captureNextKey;
 
     public InputRouter(int maxDeviceId = 32)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDeviceId);
         _maxDeviceId = maxDeviceId;
         _blocker = new KeyBlocker(maxDeviceId);
-        _panic = new PanicKeyDetector(maxDeviceId);
+        _panic = new CtrlAltHotkeyDetector(CtrlAltHotkeyDetector.Esc, maxDeviceId);
+        _gameModeToggle = new CtrlAltHotkeyDetector(CtrlAltHotkeyDetector.F12, maxDeviceId);
         _slots = new DeviceSlot?[maxDeviceId + 1];
         _reserved = new bool[maxDeviceId + 1];
+    }
+
+    /// <summary>Atajo de pánico, para mostrar al usuario.</summary>
+    public const string PanicHotkey = "Ctrl + Alt + Esc";
+
+    /// <summary>Atajo de activar/pausar el modo juego, para mostrar al usuario.</summary>
+    public const string GameModeHotkey = "Ctrl + Alt + F12";
+
+    /// <summary>
+    /// Mientras sea true, la SIGUIENTE tecla pulsada (en cualquier teclado, la que sea) se consume y se
+    /// informa con <see cref="RouteResultKind.KeyCaptured"/>; después vuelve sola a false.
+    /// Es el "pulsa la tecla que quieres asignar" del editor de perfiles.
+    /// </summary>
+    public bool CaptureNextKey
+    {
+        get { lock (_sync) return _captureNextKey; }
+        set { lock (_sync) _captureNextKey = value; }
     }
 
     /// <summary>
@@ -92,6 +120,12 @@ public sealed class InputRouter
     public bool IsAssigned(int deviceId)
     {
         lock (_sync) return InRange(deviceId) && _slots[deviceId] is not null;
+    }
+
+    /// <summary>¿Está reservado (identificado pero aún sin perfil)?</summary>
+    public bool IsReserved(int deviceId)
+    {
+        lock (_sync) return InRange(deviceId) && _reserved[deviceId];
     }
 
     /// <summary>
@@ -156,32 +190,51 @@ public sealed class InputRouter
         {
             SetEnabledLocked(false);
             _identifyNewKeyboards = false;
+            _captureNextKey = false;
             result = new RouteResult(RouteResultKind.Panic, device, default);
             return InputDecision.Block; // ese Esc no llega al juego
         }
 
+        // 2. Activar/pausar el modo juego.
+        if (_gameModeToggle.Process(e))
+        {
+            SetEnabledLocked(!_enabled);
+            result = new RouteResult(RouteResultKind.GameModeToggled, device, default);
+            return InputDecision.Block; // ese F12 no llega al juego
+        }
+
         if (!InRange(device)) return InputDecision.Pass;
 
-        // 2. Identificación de un teclado nuevo ("pulsa una tecla en tu teclado").
-        if (_identifyNewKeyboards
-            && _enabled
-            && e.IsKeyDown
+        var forceBlock = false;
+        var isFreshPress = e.IsKeyDown && !_blocker.IsHeld(device, e.KeyCode);
+
+        // 3. Captura de una tecla para el editor de perfiles (cualquier tecla, de cualquier teclado).
+        if (_captureNextKey && isFreshPress && !KeyCodes.IsFakeShift(e.KeyCode))
+        {
+            _captureNextKey = false;
+            forceBlock = true; // la app se la queda: no llega a Windows (ni su liberación)
+            result = new RouteResult(RouteResultKind.KeyCaptured, device, default);
+        }
+        // 4. Identificación de un teclado nuevo ("pulsa una tecla en tu teclado").
+        else if (_identifyNewKeyboards
+            && isFreshPress
             && _slots[device] is null
             && !_reserved[device]
             && !_blocker.IsShortcutModifier(device, e.KeyCode)
             && !_blocker.IsShortcutModifierHeld(device))
         {
             _reserved[device] = true;
-            _blocker.SetBlocked(device, true); // esta misma tecla ya se bloquea (y su liberación también)
+            _blocker.SetBlocked(device, true);
+            forceBlock = true; // esta misma tecla se consume (aunque el modo juego esté pausado)
             result = new RouteResult(RouteResultKind.KeyboardIdentified, device, default);
         }
 
-        // 3. Bloqueo.
-        var decision = _blocker.Process(e, out var isRepeat);
+        // 5. Bloqueo.
+        var decision = _blocker.Process(e, forceBlock, out var isRepeat);
 
-        // 4. Perfil → SOCD → mando. Solo teclas que el bloqueo se tragó (pulsación y liberación en pareja)
+        // 6. Perfil → SOCD → mando. Solo teclas que el bloqueo se tragó (pulsación y liberación en pareja)
         //    y nunca las repeticiones (contarían doble).
-        if (decision == InputDecision.Block && !isRepeat && _slots[device] is { } slot && slot.Apply(e))
+        if (decision == InputDecision.Block && !isRepeat && !forceBlock && _slots[device] is { } slot && slot.Apply(e))
         {
             result = new RouteResult(RouteResultKind.ControllerUpdated, device, slot.Buttons);
         }

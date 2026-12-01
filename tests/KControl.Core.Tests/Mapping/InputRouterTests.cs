@@ -306,4 +306,117 @@ public class InputRouterTests
         Assert.True(pad1.Sent.Contains(ControllerButton.DPadUp));
         Assert.True(pad2.Sent.Contains(ControllerButton.DPadDown));
     }
+
+    // ---------- Fase 5: modo juego, captura de teclas ----------
+
+    private const ushort F12 = 0x58;
+
+    private static RouteResult CtrlAlt(InputRouter router, int device, ushort key)
+    {
+        router.Process(Down(device, Ctrl), out _);
+        router.Process(Down(device, Alt), out _);
+        var decision = router.Process(Down(device, key), out var result);
+        Assert.Equal(InputDecision.Block, decision); // la tecla del atajo nunca llega al juego
+        router.Process(Up(device, key), out _);
+        router.Process(Up(device, Alt), out _);
+        router.Process(Up(device, Ctrl), out _);
+        return result;
+    }
+
+    [Fact]
+    public void CtrlAltF12_TogglesGameMode_FromAPlayerKeyboard()
+    {
+        var (router, pad1, _) = TwoPlayers();
+        Press(router, Down(1, D));
+
+        var result = CtrlAlt(router, 1, F12);
+
+        Assert.Equal(RouteResultKind.GameModeToggled, result.Kind);
+        Assert.False(router.Enabled);
+        Assert.True(pad1.Sent.IsEmpty);                              // al pausar se suelta todo
+        Press(router, Up(1, D));
+        Assert.Equal(InputDecision.Pass, Press(router, Down(1, W))); // pausado: el teclado es teclado
+        Press(router, Up(1, W));
+
+        CtrlAlt(router, 1, F12);
+
+        Assert.True(router.Enabled);
+        Assert.Equal(InputDecision.Block, Press(router, Down(1, W)));
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadUp));
+    }
+
+    [Fact]
+    public void AfterPanic_CtrlAltF12_ReenablesGameMode()
+    {
+        var (router, _, _) = TwoPlayers();
+
+        Assert.Equal(RouteResultKind.Panic, CtrlAlt(router, 5, Esc).Kind);
+        Assert.False(router.Enabled);
+
+        CtrlAlt(router, 5, F12);
+        Assert.True(router.Enabled);
+    }
+
+    [Fact]
+    public void CaptureNextKey_ConsumesOneKey_FromAnyKeyboard()
+    {
+        var router = new InputRouter { CaptureNextKey = true };
+
+        var decision = router.Process(Down(3, J), out var result);
+
+        Assert.Equal(RouteResultKind.KeyCaptured, result.Kind);
+        Assert.Equal(3, result.DeviceId);
+        Assert.Equal(InputDecision.Block, decision);
+        Assert.Equal(InputDecision.Block, Press(router, Up(3, J)));   // su liberación también
+        Assert.False(router.CaptureNextKey);                           // solo una tecla
+        Assert.Equal(InputDecision.Pass, Press(router, Down(3, J)));
+    }
+
+    [Fact]
+    public void CaptureNextKey_CanCaptureModifiers()
+    {
+        // En el editor se puede querer asignar Ctrl o Alt a un botón.
+        var router = new InputRouter { CaptureNextKey = true };
+
+        router.Process(Down(1, Alt), out var result);
+
+        Assert.Equal(RouteResultKind.KeyCaptured, result.Kind);
+    }
+
+    [Fact]
+    public void CaptureNextKey_OnPlayerKeyboard_DoesNotMoveTheController()
+    {
+        var (router, pad1, _) = TwoPlayers();
+        router.CaptureNextKey = true;
+
+        Press(router, Down(1, J));
+        Press(router, Up(1, J));
+
+        Assert.Equal(0, pad1.Reports);
+    }
+
+    [Fact]
+    public void CaptureNextKey_IgnoresKeyAlreadyHeld()
+    {
+        var router = new InputRouter();
+        Press(router, Down(1, J));
+        router.CaptureNextKey = true;
+
+        router.Process(Down(1, J), out var repeat); // auto-repetición de una tecla que ya estaba pulsada
+
+        Assert.Equal(RouteResultKind.None, repeat.Kind);
+        Assert.True(router.CaptureNextKey);
+    }
+
+    [Fact]
+    public void Identify_WorksWhileGameModeIsPaused()
+    {
+        var router = new InputRouter { Enabled = false, IdentifyNewKeyboards = true };
+
+        var decision = router.Process(Down(2, J), out var result);
+
+        Assert.Equal(RouteResultKind.KeyboardIdentified, result.Kind);
+        Assert.Equal(InputDecision.Block, decision);
+        Assert.True(router.IsReserved(2));
+    }
 }

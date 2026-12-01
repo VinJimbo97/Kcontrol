@@ -1,21 +1,28 @@
 namespace KControl.Core.Input;
 
 /// <summary>
-/// Detecta la combinación de pánico <b>Ctrl + Alt + Esc</b> pulsada en un mismo teclado
-/// (cualquiera, incluido uno bloqueado: el detector ve las teclas ANTES de decidir si se bloquean).
+/// Detecta un atajo <b>Ctrl + Alt + tecla</b> pulsado en un mismo teclado (cualquiera, incluido uno
+/// bloqueado: el detector ve las teclas ANTES de decidir si se bloquean).
 /// </summary>
 /// <remarks>
+/// Como lo vemos a nivel de driver (Interception), funciona aunque el juego esté en pantalla completa
+/// o tenga el foco: no depende de RegisterHotKey ni de que nuestra ventana esté activa.
 /// Los modificadores se siguen por teclado para que no salte por casualidad entre dos jugadores
 /// (uno con Ctrl pulsado, otro con Alt...). Vale Ctrl/Alt izquierdo o derecho.
 /// Solo se usa desde el hilo de input; sin asignaciones de memoria en <see cref="Process"/>.
 /// </remarks>
-public sealed class PanicKeyDetector
+public sealed class CtrlAltHotkeyDetector
 {
     private const ushort LeftCtrl = 0x001D;
     private const ushort RightCtrl = 0xE01D;
     private const ushort LeftAlt = 0x0038;
     private const ushort RightAlt = 0xE038;
-    private const ushort Esc = 0x0001;
+
+    /// <summary>Esc: tecla de pánico.</summary>
+    public const ushort Esc = 0x0001;
+
+    /// <summary>F12: activar/pausar el modo juego.</summary>
+    public const ushort F12 = 0x0058;
 
     [Flags]
     private enum Mods : byte
@@ -29,18 +36,20 @@ public sealed class PanicKeyDetector
         AnyAlt = LeftAlt | RightAlt,
     }
 
+    private readonly ushort _triggerKey;
     private readonly Mods[] _mods;
 
-    public PanicKeyDetector(int maxDeviceId = 32)
+    public CtrlAltHotkeyDetector(ushort triggerKey, int maxDeviceId = 32)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDeviceId);
+        _triggerKey = triggerKey;
         _mods = new Mods[maxDeviceId + 1];
     }
 
-    /// <summary>Texto para mostrar al usuario.</summary>
-    public static string Description => "Ctrl + Alt + Esc";
+    /// <summary>Texto para mostrar al usuario, p. ej. "Ctrl + Alt + Esc".</summary>
+    public string Description => $"Ctrl + Alt + {KeyCodes.GetName(_triggerKey)}";
 
-    /// <summary>Devuelve true si este evento completa la combinación de pánico.</summary>
+    /// <summary>Devuelve true si este evento completa el atajo.</summary>
     public bool Process(in KeyEvent keyEvent)
     {
         var device = keyEvent.DeviceId;
@@ -63,7 +72,7 @@ public sealed class PanicKeyDetector
         }
 
         var current = _mods[device];
-        return keyEvent.KeyCode == Esc
+        return keyEvent.KeyCode == _triggerKey
             && keyEvent.IsKeyDown
             && (current & Mods.AnyCtrl) != 0
             && (current & Mods.AnyAlt) != 0;

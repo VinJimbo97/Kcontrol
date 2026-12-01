@@ -78,6 +78,41 @@ public class ProfileSerializerTests
         Assert.Throws<ProfileFormatException>(() => ProfileSerializer.Deserialize("{ \"name\": "));
     }
 
+    [Theory]
+    [InlineData("Guilty Gear – Jugador 1", "guilty-gear-jugador-1.json")]
+    [InlineData("Ñandú Pérez", "nandu-perez.json")]
+    [InlineData("  ¡Hola!  ", "hola.json")]
+    [InlineData("", "perfil.json")]
+    [InlineData("***", "perfil.json")]
+    public void ToFileName_IsSafe(string name, string expected)
+    {
+        Assert.Equal(expected, ProfileLibrary.ToFileName(name));
+    }
+
+    [Fact]
+    public void Library_SaveNew_NeverOverwrites_AndSaveExisting_Does()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kcontrol-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var first = ProfileLibrary.Save(DefaultProfiles.FightingWasd("Mi perfil"), dir);
+            var second = ProfileLibrary.Save(DefaultProfiles.FightingWasd("Mi perfil"), dir);
+            Assert.EndsWith("mi-perfil.json", first);
+            Assert.EndsWith("mi-perfil-2.json", second);
+
+            var renamed = DefaultProfiles.FightingWasd("Otro nombre");
+            Assert.Equal(first, ProfileLibrary.Save(renamed, dir, first)); // editar = mismo archivo
+            Assert.Equal("Otro nombre", ProfileSerializer.Load(first).Name);
+
+            ProfileLibrary.Delete(second);
+            Assert.False(File.Exists(second));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void Library_CreatesDefaultAndLoadsIt()
     {
