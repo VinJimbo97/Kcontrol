@@ -53,6 +53,26 @@ o en el *Administrador de dispositivos* → *Dispositivos del sistema* → "Nefa
 > Nota: el autor de ViGEmBus lo dio por terminado (ya no recibe actualizaciones), pero sigue
 > funcionando en Windows 10/11 y es lo que usan la mayoría de herramientas de este tipo.
 
+## La app (Fase 5)
+
+```powershell
+dotnet run --project src/KControl.UI
+```
+
+- **Jugadores:** «Asignar teclado» → pulsa una tecla en el teclado de ese jugador. Elige su perfil en el desplegable.
+  El mando dibujado se ilumina al pulsar.
+- **Perfiles:** crea, duplica, borra y edita perfiles. «+ Tecla» y pulsas la tecla (en cualquier teclado).
+  Los cambios se aplican a los jugadores que usan ese perfil al pulsar «Guardar».
+- **Teclados:** lista de lo que ve Interception; la fila se enciende al pulsar una tecla en ese teclado.
+- **`Ctrl + Alt + F12`** (en cualquier teclado, también dentro del juego): activa / pausa el modo juego.
+  Pausado = todos los teclados vuelven a ser teclados. Suena un aviso al cambiar.
+- **`Ctrl + Alt + Esc`**: pánico (suelta todo y pausa). `Ctrl + Alt + F12` para volver.
+- La **X** de la ventana la oculta en la bandeja del sistema (icono verde = activo, gris = pausado).
+  Para cerrar del todo: clic derecho en el icono → **Salir**.
+- Solo puede haber **una** copia abierta. No ejecutes a la vez la app y el prototipo de consola
+  (los dos capturarían cada tecla).
+- Errores: `%APPDATA%\KControl\kcontrol.log`.
+
 ## Compilar y probar
 
 ```powershell

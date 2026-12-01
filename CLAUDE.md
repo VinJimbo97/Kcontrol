@@ -60,12 +60,12 @@ Reglas de dependencias:
 - [x] **Fase 1 · Detección**: prototipo de consola que liste los teclados y muestre `Teclado X presionó Y`. *(Confirmado por el usuario: notebook = Teclado 1, USB = Teclado 5.)*
 - [x] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo. *(Confirmado por el usuario: bloqueo, pánico y Ctrl+C funcionan.)*
 - [x] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real. *(Confirmado por el usuario: joy.cpl, 2 teclados → 2 mandos, Guilty Gear Strive vía Steam, atajos de Windows.)*
-- [ ] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable. *(Código hecho: Core/Profiles + Core/Mapping con 109 tests; el modo `pad` ya usa perfiles. Falta prueba del usuario.)*
-- [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar.
+- [x] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable. *(Confirmado por el usuario.)*
+- [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar. *(Código hecho en `src/KControl.UI`; probado arranque y navegación con capturas por UI Automation. Falta prueba del usuario con teclados y juego.)*
 - [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión.
 - [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
 
-**Fase actual: Fase 4 (pendiente de prueba del usuario).**
+**Fase actual: Fase 5 (pendiente de prueba del usuario).**
 
 Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
@@ -87,6 +87,13 @@ Decisiones tomadas:
   - SOCD por eje (`socd.horizontal` / `socd.vertical`): `Neutral` (por defecto) o `LastWins`.
   - `InputRouter` protege su estado con `System.Threading.Lock` (Process en el hilo de input; Assign/Unassign/Enabled desde la UI). Compilar perfiles y conectar mandos se hace fuera del lock.
   - Las auto-repeticiones no tocan el mando (`KeyBlocker.Process(..., out isRepeat)`).
+- Fase 5 · UI (WPF):
+  - Tema Fluent de WPF (`PresentationFramework.Fluent`, sigue claro/oscuro del sistema). Colores del tema SIEMPRE con `DynamicResource`. MVVM con CommunityToolkit.Mvvm (propiedades parciales `[ObservableProperty]`, `[RelayCommand]`).
+  - `Services/KControlEngine`: une Interception + ViGEm + `InputRouter`; manda `EngineEvent` (struct) por un `Channel` que `MainViewModel.RunEventLoopAsync` lee en el hilo de UI. Jugador = slot 0–3 con su mando; al quitar el teclado el mando se desconecta y se crea uno nuevo.
+  - Atajo global Ctrl+Alt+F12 = activar/pausar, detectado en `InputRouter` (nivel driver: funciona con el juego en pantalla completa). Pánico pausa; Ctrl+Alt+F12 reactiva.
+  - `InputRouter.CaptureNextKey`: "pulsa la tecla para este botón" (cualquier teclado, cualquier tecla incl. modificadores; se consume con `forceBlock`). La identificación de teclado también funciona en pausa.
+  - Bandeja: NotifyIcon de WinForms (`UseWindowsForms`, usings de WinForms quitados para no chocar con WPF), icono dibujado con GDI+ (verde/gris/rojo). La X oculta; "Salir" cierra. Instancia única con `Mutex` `Local\KControl.SingleInstance`.
+  - Log en `%APPDATA%\KControl\kcontrol.log`.
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
 ## Reglas de rendimiento (muy importante: fighting games = latencia crítica)
@@ -125,7 +132,7 @@ Decisiones tomadas:
 
 ## Siguiente tarea para Claude
 
-1. Cuando el usuario confirme la Fase 4 (editar un perfil JSON, 2 perfiles distintos, SOCD Neutral vs LastWins), marcarla como hecha.
-2. Fase 5 · UI (WPF): lista de teclados, "pulsa una tecla en tu teclado" (`InputRouter.IdentifyNewKeyboards`), editor de perfiles/remapeo, bandeja del sistema, atajo global de activar/pausar (`InputRouter.Enabled`, ej. Ctrl+Alt+F12).
+1. Cuando el usuario confirme la Fase 5 (`dotnet run --project src/KControl.UI`), marcarla como hecha.
+2. Fase 6 · Optimización y pruebas: latencia en Release y warm-up (pico de arranque en frío), medir `SubmitReport` aparte, pruebas de desconexión/reconexión de teclados (Interception y hot-plug), quizá recordar la asignación jugador → perfil entre sesiones.
 
 Instalación de drivers y verificación: ver `README.md`.
