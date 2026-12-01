@@ -61,11 +61,11 @@ Reglas de dependencias:
 - [x] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo. *(Confirmado por el usuario: bloqueo, pánico y Ctrl+C funcionan.)*
 - [x] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real. *(Confirmado por el usuario: joy.cpl, 2 teclados → 2 mandos, Guilty Gear Strive vía Steam, atajos de Windows.)*
 - [x] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable. *(Confirmado por el usuario.)*
-- [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar. *(Código hecho en `src/KControl.UI`; probado arranque y navegación con capturas por UI Automation. Falta prueba del usuario con teclados y juego.)*
-- [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión.
+- [x] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar. *(Confirmado por el usuario.)*
+- [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión. *(Código hecho: benchmark, warm-up, AggressiveOptimization, power throttling off, prioridad High, tests de 0 asignaciones, `DeviceReconciler` + reconexión en la UI. Falta prueba del usuario: desenchufar/reenchufar.)*
 - [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
 
-**Fase actual: Fase 5 (pendiente de prueba del usuario).**
+**Fase actual: Fase 6 (pendiente de prueba del usuario).**
 
 Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
@@ -94,6 +94,12 @@ Decisiones tomadas:
   - `InputRouter.CaptureNextKey`: "pulsa la tecla para este botón" (cualquier teclado, cualquier tecla incl. modificadores; se consume con `forceBlock`). La identificación de teclado también funciona en pausa.
   - Bandeja: NotifyIcon de WinForms (`UseWindowsForms`, usings de WinForms quitados para no chocar con WPF), icono dibujado con GDI+ (verde/gris/rojo). La X oculta; "Salir" cierra. Instancia única con `Mutex` `Local\KControl.SingleInstance`.
   - Log en `%APPDATA%\KControl\kcontrol.log`.
+- Fase 6 · latencia y robustez:
+  - `tools/KControl.Bench` (Release) en la máquina del usuario: router ≈ 56–72 ns/tecla y 0 GCs; canal ≈ 35 ns; ViGEm `SubmitReport` mediana ≈ 12–19 µs, p99 67–330 µs, máx hasta ~3 ms (varía entre ejecuciones). Conclusión: >99 % de la latencia es el driver ViGEm; nuestro código es despreciable.
+  - El pico de ~11 ms de la Fase 3 era arranque en frío (JIT). Ahora: `InputRouter.WarmUp()` + `RuntimeHelpers.PrepareMethod` de los P/Invoke de Interception y de `OnKey` antes de capturar. `[MethodImpl(AggressiveOptimization)]` en los métodos calientes (compilan directo a código optimizado, sin pasar por Tier0).
+  - `PowerThrottling` (KControl.Input/Windows): opt-out de EcoQoS para proceso e hilo de input. App: prioridad de proceso High, `GCLatencyMode.SustainedLowLatency`.
+  - Tests `HotPathAllocationTests`: `InputRouter.Process`, `KeyBlocker.Process` y `CtrlAltHotkeyDetector.Process` asignan 0 bytes.
+  - Desconexión: la UI llama `KControlEngine.CheckDevices()` cada 0,5 s → `DeviceReconciler`. Teclado perdido (o su número ocupado por OTRO HardwareId) → `router.Unassign` (suelta botones) pero el MANDO SIGUE CONECTADO. Reconexión automática solo si es inequívoca: mismo HardwareId, teclado recién aparecido (no estaba en la lista anterior) y un único jugador esperando / un único candidato.
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
 ## Reglas de rendimiento (muy importante: fighting games = latencia crítica)
@@ -132,7 +138,7 @@ Decisiones tomadas:
 
 ## Siguiente tarea para Claude
 
-1. Cuando el usuario confirme la Fase 5 (`dotnet run --project src/KControl.UI`), marcarla como hecha.
-2. Fase 6 · Optimización y pruebas: latencia en Release y warm-up (pico de arranque en frío), medir `SubmitReport` aparte, pruebas de desconexión/reconexión de teclados (Interception y hot-plug), quizá recordar la asignación jugador → perfil entre sesiones.
+1. Cuando el usuario confirme la Fase 6 (desenchufar/reenchufar con una tecla pulsada, latencia en Release), marcarla como hecha.
+2. Fase 7 · Empaquetado: instalador que verifique ViGEmBus e Interception (Interception requiere admin + reinicio; su licencia es solo no comercial). Posibles extras: recordar jugador → perfil/HardwareId entre sesiones, arrancar con Windows.
 
 Instalación de drivers y verificación: ver `README.md`.

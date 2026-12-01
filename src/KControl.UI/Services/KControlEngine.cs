@@ -47,6 +47,12 @@ public sealed class KControlEngine : IDisposable
     private readonly IVirtualController[] _pads = new IVirtualController[MaxPlayers];
     private readonly bool[] _padConnected = new bool[MaxPlayers];
     private readonly int?[] _playerDevice = new int?[MaxPlayers];
+
+    // Lo necesario para reconectar a un jugador cuyo teclado se desenchufó:
+    private readonly string?[] _playerHardwareId = new string?[MaxPlayers];
+    private readonly Profile?[] _playerProfile = new Profile?[MaxPlayers];
+    private IReadOnlyList<KeyboardDevice> _lastDevices = [];
+
     private readonly Channel<EngineEvent> _events = Channel.CreateUnbounded<EngineEvent>(new UnboundedChannelOptions
     {
         SingleReader = true,
@@ -78,8 +84,33 @@ public sealed class KControlEngine : IDisposable
         }
 
         var engine = new KControlEngine(source, host);
+        engine.WarmUp();
+        engine._lastDevices = source.GetKeyboards();
         source.Start(engine.OnKey);
         return engine;
+    }
+
+    /// <summary>
+    /// Compila (JIT) el camino caliente ANTES de la primera tecla real. Ver <see cref="InputRouter.WarmUp"/>.
+    /// </summary>
+    private void WarmUp()
+    {
+        var watch = Stopwatch.StartNew();
+        InputRouter.WarmUp();
+
+        // El canal de eventos también: el código de Channel<EngineEvent> se compila al primer uso.
+        var channel = Channel.CreateUnbounded<EngineEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        for (var i = 0; i < 100; i++)
+        {
+            channel.Writer.TryWrite(new EngineEvent(EngineEventKind.KeyActivity, 1, 0x11, default, Stopwatch.GetTimestamp()));
+            channel.Reader.TryRead(out _);
+        }
+
+        // Y nuestro propio OnKey, con una tecla de un teclado inexistente (el router la ignora).
+        System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(
+            typeof(KControlEngine).GetMethod(nameof(OnKey), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.MethodHandle);
+
+        Log.Info($"Calentamiento del camino caliente: {watch.Elapsed.TotalMilliseconds:F1} ms");
     }
 
     public ChannelReader<EngineEvent> Events => _events.Reader;
@@ -105,6 +136,60 @@ public sealed class KControlEngine : IDisposable
     public IReadOnlyList<KeyboardDevice> GetKeyboards() => _source.GetKeyboards();
 
     public int? GetPlayerDevice(int slot) => _playerDevice[slot];
+
+    /// <summary>El jugador perdió su teclado (desenchufado) y espera a que vuelva. Su mando sigue conectado.</summary>
+    public bool IsWaitingForReconnect(int slot) => _playerDevice[slot] is null && _playerHardwareId[slot] is not null;
+
+    /// <summary>
+    /// Revisa si se desenchufó o reenchufó algún teclado (llamar cada ~0,5 s desde la UI).
+    /// </summary>
+    /// <remarks>
+    /// Al desconectarse el teclado de un jugador: se sueltan sus botones (si tenía una tecla pulsada,
+    /// el "soltó" nunca va a llegar) pero su MANDO SIGUE CONECTADO, para que el juego no pierda al
+    /// jugador a mitad de partida. Si vuelve el mismo teclado (sin ambigüedad), se reasigna solo.
+    /// </remarks>
+    public IReadOnlyList<PlayerDeviceChange> CheckDevices(out IReadOnlyList<KeyboardDevice> devices, out bool listChanged)
+    {
+        devices = _source.GetKeyboards();
+        listChanged = !DeviceReconciler.SameDevices(devices, _lastDevices);
+
+        var players = new PlayerDeviceBinding[MaxPlayers];
+        for (var slot = 0; slot < MaxPlayers; slot++)
+        {
+            players[slot] = new PlayerDeviceBinding(slot, _playerDevice[slot], _playerHardwareId[slot]);
+        }
+
+        var changes = DeviceReconciler.Reconcile(players, _lastDevices, devices);
+        _lastDevices = devices;
+
+        foreach (var change in changes)
+        {
+            switch (change.Kind)
+            {
+                case PlayerDeviceChangeKind.Disconnected:
+                    _router.Unassign(change.DeviceId); // suelta los botones de su mando
+                    _playerDevice[change.Slot] = null;
+                    Log.Info($"Jugador {change.Slot + 1}: teclado {change.DeviceId} desconectado.");
+                    break;
+
+                case PlayerDeviceChangeKind.Reconnected when _playerProfile[change.Slot] is { } profile:
+                    _router.Assign(change.DeviceId, profile, _pads[change.Slot]);
+                    _playerDevice[change.Slot] = change.DeviceId;
+                    Log.Info($"Jugador {change.Slot + 1}: teclado reconectado como {change.DeviceId}.");
+                    break;
+            }
+        }
+
+        return changes;
+    }
+
+    /// <summary>Cambia el perfil de un jugador que está esperando reconexión (se usará al volver).</summary>
+    public void SetPendingProfile(int slot, Profile profile)
+    {
+        var errors = ProfileValidator.Validate(profile);
+        if (errors.Count > 0) throw new ProfileValidationException(profile.Name, errors);
+        _playerProfile[slot] = profile;
+    }
 
     /// <summary>
     /// Asigna un teclado y un perfil a un jugador (0–3). Si el teclado era de otro jugador, se le quita.
@@ -135,6 +220,17 @@ public sealed class KControlEngine : IDisposable
 
         _router.Assign(deviceId, profile, _pads[slot]);
         _playerDevice[slot] = deviceId;
+        _playerProfile[slot] = profile;
+        _playerHardwareId[slot] = FindHardwareId(deviceId);
+    }
+
+    private string? FindHardwareId(int deviceId)
+    {
+        foreach (var device in _source.GetKeyboards())
+        {
+            if (device.DeviceId == deviceId) return device.HardwareId;
+        }
+        return null;
     }
 
     /// <summary>Quita el teclado del jugador y desconecta su mando (el juego deja de verlo).</summary>
@@ -142,6 +238,8 @@ public sealed class KControlEngine : IDisposable
     {
         if (_playerDevice[slot] is { } device) _router.Unassign(device);
         _playerDevice[slot] = null;
+        _playerHardwareId[slot] = null; // ya no se espera reconexión
+        _playerProfile[slot] = null;
 
         if (_padConnected[slot])
         {
@@ -173,6 +271,7 @@ public sealed class KControlEngine : IDisposable
     }
 
     /// <summary>HILO DE INPUT. Nada lento aquí: decidir y encolar un struct.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private InputDecision OnKey(in KeyEvent e)
     {
         var decision = _router.Process(e, out var result);

@@ -39,6 +39,13 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     public bool HasKeyboard => DeviceId is not null;
 
+    /// <summary>Su teclado se desenchufó; el mando sigue conectado esperando que vuelva.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(UnassignCommand))]
+    public partial bool IsWaitingForReconnect { get; set; }
+
+    private bool CanUnassign() => HasKeyboard || IsWaitingForReconnect;
+
     [ObservableProperty]
     public partial string KeyboardLabel { get; set; } = "Sin teclado";
 
@@ -59,7 +66,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private void AssignKeyboard() => _main.BeginIdentify(this);
 
-    [RelayCommand(CanExecute = nameof(HasKeyboard))]
+    [RelayCommand(CanExecute = nameof(CanUnassign))]
     private void Unassign() => _main.UnassignPlayer(this);
 
     private static Brush Frozen(byte r, byte g, byte b)

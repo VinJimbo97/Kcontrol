@@ -72,6 +72,20 @@ dotnet run --project src/KControl.UI
 - Solo puede haber **una** copia abierta. No ejecutes a la vez la app y el prototipo de consola
   (los dos capturarían cada tecla).
 - Errores: `%APPDATA%\KControl\kcontrol.log`.
+- **Para jugar, usa Release** (más rápido): `dotnet run -c Release --project src/KControl.UI`.
+- **Si se desenchufa el teclado de un jugador:** sus botones se sueltan solos y su mando virtual **sigue
+  conectado** (el juego no pierde al jugador). Al volver a enchufarlo se reasigna solo, salvo que haya dos
+  teclados idénticos en juego: entonces usa «Asignar teclado».
+- Si un teclado no vuelve a aparecer tras muchas desconexiones, reinicia el PC (bug conocido de Interception).
+
+## Medir la latencia (Fase 6)
+
+```powershell
+dotnet run -c Release --project tools/KControl.Bench
+```
+
+Mide por separado nuestro código y el driver ViGEm (no toca los teclados). En el PC de desarrollo:
+el router tarda ~60 ns por tecla y ViGEm ~12–19 µs de mediana, así que casi toda la latencia es del driver.
 
 ## Compilar y probar
 

@@ -267,11 +267,22 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>El jugador eligió otro perfil en el desplegable.</summary>
     public void ApplyPlayerProfile(PlayerViewModel player)
     {
-        if (_engine is null || player.DeviceId is not { } device || player.SelectedProfile?.Profile is not { } profile) return;
+        if (_engine is null || player.SelectedProfile?.Profile is not { } profile) return;
 
         try
         {
-            _engine.AssignPlayer(player.Slot, device, profile);
+            if (player.DeviceId is { } device)
+            {
+                _engine.AssignPlayer(player.Slot, device, profile);
+            }
+            else if (_engine.IsWaitingForReconnect(player.Slot))
+            {
+                _engine.SetPendingProfile(player.Slot, profile); // se usará cuando vuelva su teclado
+            }
+            else
+            {
+                return;
+            }
             StatusMessage = $"{player.Title} ahora usa «{profile.Name}».";
         }
         catch (Exception ex)
@@ -287,12 +298,22 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var player in Players)
         {
             var device = _engine?.GetPlayerDevice(player.Slot);
+            var waiting = _engine?.IsWaitingForReconnect(player.Slot) ?? false;
             player.DeviceId = device;
+            player.IsWaitingForReconnect = waiting;
             if (device is null) player.Buttons.Update(default);
 
             var keyboard = Keyboards.FirstOrDefault(k => k.DeviceId == device);
-            player.KeyboardLabel = device is null ? "Sin teclado" : $"Teclado {device}";
-            player.KeyboardDetail = keyboard?.Model;
+            if (waiting)
+            {
+                player.KeyboardLabel = "⚠ Teclado desconectado";
+                player.KeyboardDetail = "Vuelve a enchufarlo y se recupera solo (su mando sigue conectado).";
+            }
+            else
+            {
+                player.KeyboardLabel = device is null ? "Sin teclado" : $"Teclado {device}";
+                player.KeyboardDetail = keyboard?.Model;
+            }
         }
 
         foreach (var keyboard in Keyboards)
@@ -327,8 +348,54 @@ public sealed partial class MainViewModel : ObservableObject
         keyboard.IsActive = true;
     }
 
+    private int _timerTicks;
+
+    /// <summary>Cada 0,5 s: ¿se desenchufó o reenchufó algún teclado?</summary>
+    private void CheckDevices()
+    {
+        if (_engine is null) return;
+
+        IReadOnlyList<PlayerDeviceChange> changes;
+        IReadOnlyList<KeyboardDevice> devices;
+        bool listChanged;
+        try
+        {
+            changes = _engine.CheckDevices(out devices, out listChanged);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Error revisando teclados", ex);
+            return;
+        }
+
+        if (listChanged)
+        {
+            Keyboards.Clear();
+            foreach (var device in devices) Keyboards.Add(new KeyboardViewModel(device));
+        }
+
+        foreach (var change in changes)
+        {
+            var title = Players[change.Slot].Title;
+            if (change.Kind == PlayerDeviceChangeKind.Disconnected)
+            {
+                StatusMessage = $"⚠ {title}: su teclado se desconectó. Botones soltados; su mando sigue conectado esperando que vuelva.";
+                SystemSounds.Exclamation.Play();
+            }
+            else
+            {
+                StatusMessage = $"{title}: teclado reconectado (ahora es el Teclado {change.DeviceId}).";
+                SystemSounds.Asterisk.Play();
+            }
+        }
+
+        if (listChanged || changes.Count > 0) SyncPlayersFromEngine();
+    }
+
     private void OnTimer()
     {
+        if (++_timerTicks % 5 == 0) CheckDevices();
+
         var now = DateTime.UtcNow;
         foreach (var keyboard in Keyboards)
         {

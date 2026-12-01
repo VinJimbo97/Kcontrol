@@ -45,7 +45,17 @@
                         <!-- Abajo izquierda: datos -->
                         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,16,0" VerticalAlignment="Center">
                             <TextBlock Text="Teclado" Style="{StaticResource Caption}" />
-                            <TextBlock Text="{Binding KeyboardLabel}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding KeyboardLabel}" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsWaitingForReconnect}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock Text="{Binding KeyboardDetail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
                                        Visibility="{Binding KeyboardDetail, Converter={StaticResource NullToCollapsed}}" />
 

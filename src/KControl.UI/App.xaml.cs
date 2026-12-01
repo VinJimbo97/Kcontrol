@@ -41,6 +41,8 @@ public partial class App : Application
             return;
         }
 
+        ConfigureForLowLatency();
+
         DispatcherUnhandledException += OnUnhandledUiException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
@@ -81,6 +83,31 @@ public partial class App : Application
         _singleInstance?.Dispose();
         Log.Info("App cerrada.");
         base.OnExit(e);
+    }
+
+    /// <summary>Ajustes del proceso para que el hilo de input responda lo antes posible.</summary>
+    private static void ConfigureForLowLatency()
+    {
+        // 1. Que Windows no nos ralentice al estar en segundo plano / en la bandeja (EcoQoS).
+        var throttlingOff = KControl.Input.Windows.PowerThrottling.DisableForCurrentProcess();
+
+        // 2. Prioridad del proceso "Alta": combinada con la prioridad "Highest" del hilo de input,
+        //    el planificador de Windows lo atiende antes que a casi cualquier otra cosa cuando llega
+        //    una tecla. Es seguro porque ese hilo pasa casi todo el tiempo DORMIDO esperando al driver.
+        try
+        {
+            System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.High;
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log.Error("No se pudo subir la prioridad del proceso", ex);
+        }
+
+        // 3. Recolector de basura en modo "baja latencia sostenida": evita las pausas largas (bloqueantes)
+        //    de la generación 2. Una pausa del GC congela TODOS los hilos .NET, también el de input.
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+
+        Log.Info($"Baja latencia: power throttling desactivado={throttlingOff}, prioridad=High, GC=SustainedLowLatency.");
     }
 
     private async Task RunEventLoopAsync()
