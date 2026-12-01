@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using KControl.Core.Input;
 using KControl.Core.Output;
 using KControl.Core.Profiles;
@@ -172,6 +173,7 @@ public sealed class InputRouter
     }
 
     /// <summary>Procesa una tecla. Solo desde el hilo de input.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public InputDecision Process(in KeyEvent keyEvent, out RouteResult result)
     {
         lock (_sync)
@@ -180,6 +182,7 @@ public sealed class InputRouter
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private InputDecision ProcessLocked(in KeyEvent e, out RouteResult result)
     {
         result = default;
@@ -260,6 +263,52 @@ public sealed class InputRouter
         ArgumentOutOfRangeException.ThrowIfGreaterThan(deviceId, _maxDeviceId);
     }
 
+    /// <summary>
+    /// "Calienta" el camino caliente antes de la primera tecla real.
+    /// </summary>
+    /// <remarks>
+    /// .NET compila cada método a código máquina (JIT) la PRIMERA vez que se llama; eso tarda desde
+    /// decenas de microsegundos hasta milisegundos. Sin calentar, esa compilación le toca a la primera
+    /// tecla que pulsa el jugador (el pico de ~11 ms medido en la Fase 3). Aquí pasamos unos cientos de
+    /// teclas falsas por un router desechable con un mando nulo: el código compilado es el mismo para
+    /// todas las instancias, así que el router real ya lo encuentra listo.
+    /// </remarks>
+    public static void WarmUp()
+    {
+        var router = new InputRouter(maxDeviceId: 4);
+        router.Assign(1, DefaultProfiles.FightingWasd(), new NullVirtualController());
+
+        ushort[] keys = [0x11, 0x1E, 0x1F, 0x20, 0x24, 0x25, 0x26, 0x16, 0x17, 0x18, 0x2C, 0x38, 0x0F];
+        for (var round = 0; round < 40; round++)
+        {
+            foreach (var key in keys)
+            {
+                router.Process(new KeyEvent(1, key, KeyFlags.None, 0), out _);
+                router.Process(new KeyEvent(1, key, KeyFlags.None, 0), out _);   // auto-repetición
+                router.Process(new KeyEvent(2, key, KeyFlags.None, 0), out _);   // teclado sin perfil
+                router.Process(new KeyEvent(1, key, KeyFlags.Up, 0), out _);
+                router.Process(new KeyEvent(2, key, KeyFlags.Up, 0), out _);
+            }
+        }
+
+        // Atajos, captura e identificación también pasan por código propio.
+        router.CaptureNextKey = true;
+        router.Process(new KeyEvent(3, 0x24, KeyFlags.None, 0), out _);
+        router.Process(new KeyEvent(3, 0x24, KeyFlags.Up, 0), out _);
+        router.IdentifyNewKeyboards = true;
+        router.Process(new KeyEvent(4, 0x24, KeyFlags.None, 0), out _);
+        router.Process(new KeyEvent(4, 0x24, KeyFlags.Up, 0), out _);
+        foreach (var trigger in new[] { CtrlAltHotkeyDetector.F12, CtrlAltHotkeyDetector.F12, CtrlAltHotkeyDetector.Esc })
+        {
+            router.Process(new KeyEvent(1, 0x1D, KeyFlags.None, 0), out _);
+            router.Process(new KeyEvent(1, 0x38, KeyFlags.None, 0), out _);
+            router.Process(new KeyEvent(1, trigger, KeyFlags.None, 0), out _);
+            router.Process(new KeyEvent(1, trigger, KeyFlags.Up, 0), out _);
+            router.Process(new KeyEvent(1, 0x38, KeyFlags.Up, 0), out _);
+            router.Process(new KeyEvent(1, 0x1D, KeyFlags.Up, 0), out _);
+        }
+    }
+
     /// <summary>Todo lo que pertenece a UN teclado: su perfil, su mando y su estado.</summary>
     private sealed class DeviceSlot(CompiledProfile profile, IVirtualController controller)
     {
@@ -276,6 +325,7 @@ public sealed class InputRouter
         public ControllerButtonSet Buttons { get; private set; }
 
         /// <summary>Aplica una tecla. Devuelve true si el mando cambió (y se envió).</summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public bool Apply(in KeyEvent e)
         {
             if (!profile.TryGetButton(e.KeyCode, out var button)) return false;
@@ -305,6 +355,7 @@ public sealed class InputRouter
             Commit(ControllerButtonSet.Empty);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         private ControllerButtonSet ComputeButtons()
         {
             uint bits = 0;
@@ -324,6 +375,7 @@ public sealed class InputRouter
         }
 
         /// <summary>Envía al mando solo los botones que cambiaron, en un único informe.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         private bool Commit(ControllerButtonSet desired)
         {
             if (desired == Buttons) return false;

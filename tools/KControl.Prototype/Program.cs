@@ -13,6 +13,8 @@ using KControl.Prototype;
 
 Console.OutputEncoding = Encoding.UTF8;
 Console.Title = "KControl · Prototipo";
+KControl.Input.Windows.PowerThrottling.DisableForCurrentProcess();
+KControl.Core.Mapping.InputRouter.WarmUp();
 
 InterceptionInputSource source;
 try

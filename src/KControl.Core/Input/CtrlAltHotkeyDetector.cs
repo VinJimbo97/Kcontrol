@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace KControl.Core.Input;
 
 /// <summary>
@@ -50,6 +52,7 @@ public sealed class CtrlAltHotkeyDetector
     public string Description => $"Ctrl + Alt + {KeyCodes.GetName(_triggerKey)}";
 
     /// <summary>Devuelve true si este evento completa el atajo.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public bool Process(in KeyEvent keyEvent)
     {
         var device = keyEvent.DeviceId;

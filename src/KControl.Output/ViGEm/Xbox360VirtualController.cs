@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using KControl.Core.Output;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
@@ -61,6 +62,7 @@ internal sealed class Xbox360VirtualController : IVirtualController
         SubmitReport(); // estado inicial: todo suelto
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public bool SetButton(ControllerButton button, bool pressed)
     {
         switch (button)
@@ -87,6 +89,7 @@ internal sealed class Xbox360VirtualController : IVirtualController
         return changed;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void SubmitReport()
     {
         if (!_connected) return;

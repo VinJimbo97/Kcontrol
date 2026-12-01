@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Diagnostics;
 using KControl.Core.Input;
 
@@ -132,10 +133,21 @@ public sealed unsafe class InterceptionInputSource : IInputSource
         _context.Dispose();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void InputLoop()
     {
         var handler = _handler!;
         var stroke = default(InterceptionNative.Stroke);
+
+        // Que Windows no ralentice este hilo aunque la app esté en segundo plano (ver PowerThrottling).
+        Windows.PowerThrottling.DisableForCurrentThread();
+
+        // Los métodos P/Invoke también se compilan (JIT) en su primera llamada, que sería la primera tecla.
+        // PrepareMethod fuerza esa compilación AHORA, sin llamarlos (no toca el driver).
+        foreach (var name in (string[])[nameof(InterceptionNative.Receive), nameof(InterceptionNative.Send), nameof(InterceptionNative.WaitWithTimeout)])
+        {
+            RuntimeHelpers.PrepareMethod(typeof(InterceptionNative).GetMethod(name)!.MethodHandle);
+        }
 
         try
         {

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace KControl.Core.Input;
 
 /// <summary>
@@ -129,6 +131,7 @@ public sealed class KeyBlocker
     /// la tecla la "consume" la app: "pulsa una tecla para asignarla", "pulsa una tecla en tu teclado".
     /// </param>
     /// <param name="isRepeat">True si es una auto-repetición (pulsación de una tecla que ya estaba pulsada).</param>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public InputDecision Process(in KeyEvent keyEvent, bool forceBlock, out bool isRepeat)
     {
         isRepeat = false;
@@ -168,6 +171,7 @@ public sealed class KeyBlocker
     }
 
     /// <summary>¿Hay algún modificador de atajos mantenido en este teclado que Windows SÍ vio pulsarse?</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public bool IsShortcutModifierHeld(int device)
     {
         if (device <= 0 || device > _maxDeviceId) return false;
