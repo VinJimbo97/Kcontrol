@@ -75,6 +75,8 @@ Decisiones tomadas:
 - Pánico = Ctrl+Alt+Esc en un mismo teclado (cualquiera, también el bloqueado); se revisa antes de decidir el bloqueo y el Esc se consume.
 - Mando virtual: estado propio (`ushort` de botones + 2 bytes de gatillos) enviado con `SetButtonsFull` + `SubmitReport`, `AutoSubmitReport = false`. Gatillos tratados como digitales (0/255). Solo mueven el mando las teclas que el `KeyBlocker` bloqueó (pulsación/liberación siempre en pareja).
 - Latencia medida desde que llega la tecla a nuestro proceso (`KeyEvent.Timestamp`) hasta después de `SubmitReport`.
+  - Primera medición (1 mando, 54 cambios de botón, build Debug): mín 19,6 µs · mediana 142,8 µs · máx 11 535 µs (un solo pico, probablemente arranque en frío: JIT / primera llamada al driver). Revisar en la Fase 6 (warm-up, build Release, `SubmitReport` por separado).
+- Modo `pad` multi-jugador: cada teclado que pulsa una tecla se une como mando siguiente (máx. 4). Los mandos se crean al inicio y se conectan en el hilo principal (Connect tarda ms); el hilo de input solo los usa cuando `ready[slot]` (Volatile) es true.
 - `0xE02A` / `0xE036` son "FakeShift" (PrintScreen y otras teclas los envían antes de su código real): en la Fase 4 hay que ignorarlos al mapear y al asignar teclas.
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 

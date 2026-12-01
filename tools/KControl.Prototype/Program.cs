@@ -67,7 +67,7 @@ using (source)
 
             using (host)
             {
-                await PadMode.RunAsync(source, host, keyboards, cts.Token);
+                await PadMode.RunAsync(source, host, cts.Token);
             }
             break;
 
