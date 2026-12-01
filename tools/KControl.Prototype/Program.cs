@@ -4,9 +4,11 @@
 //   dotnet run --project tools/KControl.Prototype            → menú
 //   dotnet run --project tools/KControl.Prototype -- detect  → Fase 1: detección
 //   dotnet run --project tools/KControl.Prototype -- block   → Fase 2: bloqueo + pánico
+//   dotnet run --project tools/KControl.Prototype -- pad     → Fase 3: teclado → mando Xbox 360
 
 using System.Text;
 using KControl.Input.Interception;
+using KControl.Output.ViGEm;
 using KControl.Prototype;
 
 Console.OutputEncoding = Encoding.UTF8;
@@ -50,6 +52,25 @@ using (source)
             await BlockMode.RunAsync(source, keyboards, cts.Token);
             break;
 
+        case "3" or "pad":
+            Console.Title = "KControl · Fase 3: mando virtual";
+            ViGEmControllerHost host;
+            try
+            {
+                host = new ViGEmControllerHost();
+            }
+            catch (VirtualControllerNotAvailableException ex)
+            {
+                ConsoleUi.WriteLine(ConsoleColor.Red, $"✖ {ex.Message}");
+                return 1;
+            }
+
+            using (host)
+            {
+                await PadMode.RunAsync(source, host, keyboards, cts.Token);
+            }
+            break;
+
         default:
             ConsoleUi.WriteLine(ConsoleColor.Red, $"Modo desconocido: {mode}");
             return 2;
@@ -69,6 +90,7 @@ static string AskMode()
     Console.WriteLine("¿Qué quieres probar?");
     Console.WriteLine("  1) Detectar teclas (Fase 1)");
     Console.WriteLine("  2) Bloquear un teclado + tecla de pánico (Fase 2)");
+    Console.WriteLine("  3) Teclado → mando Xbox 360 virtual (Fase 3)");
     Console.Write("> ");
     var key = Console.ReadKey(intercept: true).KeyChar.ToString();
     Console.WriteLine(key);

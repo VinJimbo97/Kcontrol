@@ -61,8 +61,18 @@ dotnet test
 dotnet run --project tools/KControl.Prototype
 ```
 
-El prototipo (Fase 1) lista los teclados y muestra `Teclado X presionó Y` en tiempo real.
-Todavía **no bloquea nada**: cada tecla sigue llegando a Windows. `Ctrl+C` para salir.
+El prototipo tiene un modo por fase (sin argumento muestra un menú):
+
+| Modo | Comando | Qué hace |
+|---|---|---|
+| Detección (Fase 1) | `-- detect` | Muestra `Teclado X presionó Y`. No bloquea nada. |
+| Bloqueo (Fase 2) | `-- block` | El primer teclado en el que pulses queda bloqueado. |
+| Mando (Fase 3) | `-- pad` | El primer teclado en el que pulses se bloquea y se convierte en un mando Xbox 360 (requiere ViGEmBus). |
+
+Ejemplo: `dotnet run --project tools/KControl.Prototype -- pad`
+
+**Tecla de pánico: `Ctrl + Alt + Esc`** en cualquier teclado (también el bloqueado) → suelta todo y sale.
+`Ctrl+C` también sale, pero solo desde un teclado no bloqueado.
 
 Es normal ver **más "teclados" que teclados físicos**: muchos teclados gaming exponen varias
 interfaces de teclado (teclas normales, teclas multimedia, macros...). Pulsa una tecla en cada

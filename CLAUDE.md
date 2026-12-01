@@ -58,14 +58,14 @@ Reglas de dependencias:
 
 - [x] **Fase 0 · Preparación**: repo Git, solución con la estructura de arriba, drivers instalados. *(Interception instalado; ViGEmBus pendiente para la Fase 3.)*
 - [x] **Fase 1 · Detección**: prototipo de consola que liste los teclados y muestre `Teclado X presionó Y`. *(Confirmado por el usuario: notebook = Teclado 1, USB = Teclado 5.)*
-- [ ] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo. *(Código hecho: `KeyBlocker` + `PanicKeyDetector` en Core, modo `block` en el prototipo; falta prueba del usuario.)*
-- [ ] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real.
+- [x] **Fase 2 · Bloqueo**: bloquear solo las teclas del teclado 2. Incluir **tecla de pánico** que libere todo. *(Confirmado por el usuario: bloqueo, pánico y Ctrl+C funcionan.)*
+- [ ] **Fase 3 · Control virtual**: crear un Xbox 360 virtual y mapear WASD → D-pad (hardcodeado). Probar en `joy.cpl` y en un juego real. *(Código hecho: `ViGEmControllerHost` + `Xbox360VirtualController` en Output, modo `pad` en el prototipo con medición de latencia; falta instalar ViGEmBus y prueba del usuario.)*
 - [ ] **Fase 4 · Motor de perfiles**: modelo `Perfil`, JSON, mapeo por (DeviceId, tecla), validación intra-perfil, **SOCD** configurable.
 - [ ] **Fase 5 · UI**: lista de dispositivos, asignación "presiona una tecla en tu teclado", remapeo, bandeja, atajo de activar/pausar.
 - [ ] **Fase 6 · Optimización y pruebas**: medir latencia, tests de mapeo/SOCD, pruebas de desconexión/reconexión.
 - [ ] **Fase 7 · Empaquetado**: instalador que verifique ViGEmBus e Interception.
 
-**Fase actual: Fase 2 (pendiente de prueba del usuario).**
+**Fase actual: Fase 3 (pendiente de instalar ViGEmBus y prueba del usuario).**
 
 Decisiones tomadas:
 - Código de tecla = scan code con prefijo (`0x001E` = A, `0xE048` = Flecha arriba). Ver `KeyCodes` en Core. Es una posición física, no depende del idioma del teclado.
@@ -73,6 +73,8 @@ Decisiones tomadas:
 - El hilo de input reenvía la tecla ante cualquier excepción del handler y quita el filtro en `finally`.
 - Bloqueo sin teclas pegadas: la liberación de una tecla (y su auto-repetición) recibe SIEMPRE la misma decisión que su pulsación (`KeyBlocker`).
 - Pánico = Ctrl+Alt+Esc en un mismo teclado (cualquiera, también el bloqueado); se revisa antes de decidir el bloqueo y el Esc se consume.
+- Mando virtual: estado propio (`ushort` de botones + 2 bytes de gatillos) enviado con `SetButtonsFull` + `SubmitReport`, `AutoSubmitReport = false`. Gatillos tratados como digitales (0/255). Solo mueven el mando las teclas que el `KeyBlocker` bloqueó (pulsación/liberación siempre en pareja).
+- Latencia medida desde que llega la tecla a nuestro proceso (`KeyEvent.Timestamp`) hasta después de `SubmitReport`.
 - `0xE02A` / `0xE036` son "FakeShift" (PrintScreen y otras teclas los envían antes de su código real): en la Fase 4 hay que ignorarlos al mapear y al asignar teclas.
 - Probado en la máquina del usuario: Interception detecta 6 dispositivos de teclado (portátil ACPI, ConvertedDevice, 2 interfaces Razer 1532:0098, 2 interfaces 258A:0049). Un mismo teclado físico puede aparecer varias veces.
 
@@ -112,7 +114,7 @@ Decisiones tomadas:
 
 ## Siguiente tarea para Claude
 
-1. Cuando el usuario confirme la Fase 2 (`dotnet run --project tools/KControl.Prototype -- block`), marcarla como hecha.
-2. Fase 3 · Control virtual: instalar ViGEmBus (ver README), añadir `Nefarius.ViGEm.Client` a Output, implementar `IVirtualController` y un modo `pad` en el prototipo (WASD del teclado bloqueado → D-pad).
+1. Cuando el usuario confirme la Fase 3 (`dotnet run --project tools/KControl.Prototype -- pad`, joy.cpl y un juego real), marcarla como hecha.
+2. Fase 4 · Motor de perfiles: modelo `Profile` (DeviceId/HardwareId, mando, diccionario tecla → botón), JSON, validación intra-perfil, SOCD configurable (neutral / última gana), tabla precalculada al activar. Todo en Core con tests.
 
 Instalación de drivers y verificación: ver `README.md`.
