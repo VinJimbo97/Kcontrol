@@ -478,9 +478,29 @@ public sealed partial class MainViewModel : ObservableObject
         if (listChanged || changes.Count > 0) SyncPlayersFromEngine();
     }
 
+    private int _reportedInputErrors;
+
+    /// <summary>
+    /// Si el hilo de input tuvo errores nuevos, registrarlos y avisar. Cada error dejó pasar su tecla a
+    /// Windows (para no bloquear el teclado), así que el mando no se movió: el usuario debe saberlo.
+    /// </summary>
+    private void CheckInputErrors()
+    {
+        if (_engine is null) return;
+        var count = _engine.InputErrorCount;
+        if (count == _reportedInputErrors) return;
+
+        var added = count - _reportedInputErrors;
+        _reportedInputErrors = count;
+        Log.Error($"Hilo de input: {added} error(es) nuevo(s), {count} en total", _engine.LastInputError);
+        StatusMessage = $"⚠ Error procesando teclas ({count} en total): esas teclas pasaron a Windows sin mover el mando. " +
+                        $"Detalles en {Log.FilePath}";
+    }
+
     private void OnTimer()
     {
         if (++_timerTicks % 5 == 0) CheckDevices();
+        CheckInputErrors();
 
         var now = DateTime.UtcNow;
         foreach (var keyboard in Keyboards)

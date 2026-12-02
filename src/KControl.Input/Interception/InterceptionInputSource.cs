@@ -35,6 +35,7 @@ public sealed unsafe class InterceptionInputSource : IInputSource
     private volatile bool _running;
     private KeyEventHandler? _handler;
     private Exception? _lastHandlerError;
+    private int _handlerErrorCount;
 
     /// <exception cref="InterceptionNotAvailableException">Falta la DLL o el driver.</exception>
     public InterceptionInputSource()
@@ -62,6 +63,9 @@ public sealed unsafe class InterceptionInputSource : IInputSource
     /// la tecla se deja pasar para no bloquear el teclado.
     /// </summary>
     public Exception? LastHandlerError => Volatile.Read(ref _lastHandlerError);
+
+    /// <summary>Cuántas veces falló el handler desde que arrancó (para avisar a la UI).</summary>
+    public int HandlerErrorCount => Volatile.Read(ref _handlerErrorCount);
 
     public bool IsRunning => _running;
 
@@ -174,6 +178,7 @@ public sealed unsafe class InterceptionInputSource : IInputSource
                 {
                     // Nunca dejar morir el bucle por un fallo del handler: se pasa la tecla y se anota.
                     Volatile.Write(ref _lastHandlerError, ex);
+                    Interlocked.Increment(ref _handlerErrorCount);
                 }
 
                 if (decision == InputDecision.Pass)
