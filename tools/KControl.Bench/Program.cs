@@ -2,7 +2,7 @@
 //
 // Separa la latencia "tecla → mando" en sus partes, para saber DÓNDE se va el tiempo:
 //   1. Nuestro código: InputRouter.Process (bloqueo + perfil + SOCD) con un mando nulo.
-//   2. El canal hacia la UI (Channel<T>.TryWrite).
+//   2. El canal hacia la UI (Channel<T>.TryWrite), y lo que cuesta si la UI espera con await (2b).
 //   3. El driver: SubmitReport de un mando Xbox 360 real de ViGEm.
 //
 // Uso:  dotnet run -c Release --project tools/KControl.Bench            (prioridad como la app)
@@ -94,6 +94,18 @@ Console.WriteLine(new string('─', 78));
     Print("2. Channel.TryWrite (+TryRead) hacia la UI", $"{watch.Elapsed.TotalNanoseconds / n,8:F1} ns/evento", $"{n:N0} eventos");
 }
 
+// ---------------------------------------------------------------- 2b. Cómo lee la UI
+{
+    var waiting = ChannelWakeBench.WaitingReader();
+    var polling = ChannelWakeBench.PollingReader();
+    Print("2b. TryWrite con la UI esperando en await (antes)",
+        $"{waiting.MedianNs,8:F0} ns mediana",
+        $"p99 {waiting.P99Ns:F0} · máx {waiting.MaxNs:F0} ns · {waiting.BytesPerEvent:F0} bytes/evento en el hilo de input");
+    Print("2b. TryWrite con la UI vaciando por temporizador (ahora)",
+        $"{polling.MedianNs,8:F0} ns mediana",
+        $"p99 {polling.P99Ns:F0} · máx {polling.MaxNs:F0} ns · {polling.BytesPerEvent:F0} bytes/evento en el hilo de input");
+}
+
 // ---------------------------------------------------------------- 3. ViGEm
 try
 {
@@ -106,6 +118,7 @@ try
     for (var i = 0; i < 200; i++) { pad.SetButton(ControllerButton.A, i % 2 == 0); pad.SubmitReport(); }
 
     var samples = new long[n];
+    var padBytesBefore = GC.GetAllocatedBytesForCurrentThread();
     for (var i = 0; i < n; i++)
     {
         pad.SetButton(ControllerButton.A, i % 2 == 0);
@@ -113,13 +126,14 @@ try
         pad.SubmitReport();
         samples[i] = Stopwatch.GetTimestamp() - start;
     }
+    var padBytes = GC.GetAllocatedBytesForCurrentThread() - padBytesBefore;
     pad.ReleaseAll();
     pad.SubmitReport();
 
     Array.Sort(samples);
     Print("3. ViGEm SubmitReport (driver)",
         $"{Us(samples[n / 2]),8:F1} µs mediana",
-        $"mín {Us(samples[0]):F1} · p90 {Us(samples[n * 9 / 10]):F1} · p99 {Us(samples[n * 99 / 100]):F1} · máx {Us(samples[^1]):F1} µs ({n:N0} informes)");
+        $"mín {Us(samples[0]):F1} · p90 {Us(samples[n * 9 / 10]):F1} · p99 {Us(samples[n * 99 / 100]):F1} · máx {Us(samples[^1]):F1} µs ({n:N0} informes) · {(double)padBytes / n:F0} bytes/informe");
 }
 catch (VirtualControllerNotAvailableException ex)
 {
