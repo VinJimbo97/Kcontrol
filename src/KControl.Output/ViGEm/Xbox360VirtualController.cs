@@ -29,6 +29,7 @@ internal sealed class Xbox360VirtualController : IVirtualController
     private ushort _buttons;
     private byte _leftTrigger;
     private byte _rightTrigger;
+    private byte _stick; // bits: 1 = arriba, 2 = abajo, 4 = izquierda, 8 = derecha
     private bool _connected;
 
     public Xbox360VirtualController(IXbox360Controller pad)
@@ -71,6 +72,14 @@ internal sealed class Xbox360VirtualController : IVirtualController
                 return SetTrigger(ref _leftTrigger, pressed);
             case ControllerButton.RightTrigger:
                 return SetTrigger(ref _rightTrigger, pressed);
+            case ControllerButton.LeftStickUp:
+                return SetStickBit(1, pressed);
+            case ControllerButton.LeftStickDown:
+                return SetStickBit(2, pressed);
+            case ControllerButton.LeftStickLeft:
+                return SetStickBit(4, pressed);
+            case ControllerButton.LeftStickRight:
+                return SetStickBit(8, pressed);
         }
 
         var bit = ButtonBits[(int)button];
@@ -82,10 +91,11 @@ internal sealed class Xbox360VirtualController : IVirtualController
 
     public bool ReleaseAll()
     {
-        var changed = _buttons != 0 || _leftTrigger != 0 || _rightTrigger != 0;
+        var changed = _buttons != 0 || _leftTrigger != 0 || _rightTrigger != 0 || _stick != 0;
         _buttons = 0;
         _leftTrigger = 0;
         _rightTrigger = 0;
+        _stick = 0;
         return changed;
     }
 
@@ -96,6 +106,8 @@ internal sealed class Xbox360VirtualController : IVirtualController
         _pad.SetButtonsFull(_buttons);
         _pad.SetSliderValue(Xbox360Slider.LeftTrigger, _leftTrigger);
         _pad.SetSliderValue(Xbox360Slider.RightTrigger, _rightTrigger);
+        _pad.SetAxisValue(Xbox360Axis.LeftThumbX, StickAxis(negative: (_stick & 4) != 0, positive: (_stick & 8) != 0));
+        _pad.SetAxisValue(Xbox360Axis.LeftThumbY, StickAxis(negative: (_stick & 2) != 0, positive: (_stick & 1) != 0));
         _pad.SubmitReport();
     }
 
@@ -112,6 +124,21 @@ internal sealed class Xbox360VirtualController : IVirtualController
             // Si el bus ya se cerró, el mando ya no existe: nada que hacer.
         }
     }
+
+    private bool SetStickBit(byte bit, bool pressed)
+    {
+        var updated = pressed ? (byte)(_stick | bit) : (byte)(_stick & ~bit);
+        if (updated == _stick) return false;
+        _stick = updated;
+        return true;
+    }
+
+    /// <summary>
+    /// Un eje del stick: -32768..32767 (en XInput, Y positivo = arriba). Las dos a la vez = centro; el SOCD
+    /// ya lo resolvió el router si vienen de la cruceta.
+    /// </summary>
+    private static short StickAxis(bool negative, bool positive) =>
+        negative == positive ? (short)0 : negative ? short.MinValue : short.MaxValue;
 
     private static bool SetTrigger(ref byte trigger, bool pressed)
     {

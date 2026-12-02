@@ -22,11 +22,30 @@ public sealed class Profile
 
     public SocdSettings Socd { get; set; } = new();
 
+    /// <summary>
+    /// A dónde van las direcciones de la cruceta (ya resueltas por SOCD): a la cruceta, al stick izquierdo o
+    /// a los dos. Algunos juegos o menús solo leen el stick.
+    /// </summary>
+    public DirectionsOutput DirectionsOutput { get; set; } = DirectionsOutput.DPad;
+
     public List<KeyBinding> Bindings { get; set; } = [];
 }
 
 /// <summary>Una asignación tecla → botón. <see cref="Key"/> es un nombre de <c>KeyCodes</c> ("W", "Up"...).</summary>
 public sealed record KeyBinding(string Key, ControllerButton Button);
+
+/// <summary>A dónde se envían las direcciones (ver <see cref="Profile.DirectionsOutput"/>).</summary>
+public enum DirectionsOutput
+{
+    /// <summary>Solo la cruceta (lo de siempre).</summary>
+    DPad,
+
+    /// <summary>Solo el stick izquierdo (la cruceta queda suelta).</summary>
+    LeftStick,
+
+    /// <summary>Cruceta y stick izquierdo a la vez.</summary>
+    Both,
+}
 
 /// <summary>Qué hacer cuando se pulsan dos direcciones opuestas a la vez, por eje.</summary>
 public sealed class SocdSettings

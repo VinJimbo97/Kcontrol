@@ -15,10 +15,11 @@ public sealed class ButtonStatesViewModel : ObservableObject
         OnPropertyChanged(string.Empty); // "" = refrescar TODAS las propiedades de una vez
     }
 
-    public bool Up => _set.Contains(ControllerButton.DPadUp);
-    public bool Down => _set.Contains(ControllerButton.DPadDown);
-    public bool Left => _set.Contains(ControllerButton.DPadLeft);
-    public bool Right => _set.Contains(ControllerButton.DPadRight);
+    // La tarjeta dibuja una sola cruz: se enciende con la cruceta o con el stick izquierdo.
+    public bool Up => _set.Contains(ControllerButton.DPadUp) || _set.Contains(ControllerButton.LeftStickUp);
+    public bool Down => _set.Contains(ControllerButton.DPadDown) || _set.Contains(ControllerButton.LeftStickDown);
+    public bool Left => _set.Contains(ControllerButton.DPadLeft) || _set.Contains(ControllerButton.LeftStickLeft);
+    public bool Right => _set.Contains(ControllerButton.DPadRight) || _set.Contains(ControllerButton.LeftStickRight);
     public bool A => _set.Contains(ControllerButton.A);
     public bool B => _set.Contains(ControllerButton.B);
     public bool X => _set.Contains(ControllerButton.X);

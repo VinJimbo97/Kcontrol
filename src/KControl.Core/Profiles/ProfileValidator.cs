@@ -34,6 +34,11 @@ public static class ProfileValidator
             if (!Enum.IsDefined(profile.Socd.Vertical)) errors.Add("SOCD vertical no válido.");
         }
 
+        if (!Enum.IsDefined(profile.DirectionsOutput))
+        {
+            errors.Add("Salida de direcciones no válida (\"directionsOutput\": DPad, LeftStick o Both).");
+        }
+
         if (profile.Bindings is null || profile.Bindings.Count == 0)
         {
             errors.Add("El perfil no tiene teclas asignadas.");

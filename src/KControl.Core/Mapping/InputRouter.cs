@@ -387,12 +387,28 @@ public sealed class InputRouter
 
             var (left, right) = _horizontal.Resolve(profile.HorizontalSocd);
             var (down, up) = _vertical.Resolve(profile.VerticalSocd);
+            var set = new ControllerButtonSet(bits);
 
-            return new ControllerButtonSet(bits)
-                .With(ControllerButton.DPadLeft, left)
-                .With(ControllerButton.DPadRight, right)
-                .With(ControllerButton.DPadDown, down)
-                .With(ControllerButton.DPadUp, up);
+            // Las direcciones ya resueltas van a la cruceta, al stick o a los dos. Si una tecla está asignada
+            // directamente al stick (LeftStickUp...), se suma: el bit ya viene de _heldCount.
+            var output = profile.DirectionsOutput;
+            if (output != DirectionsOutput.LeftStick)
+            {
+                set = set
+                    .With(ControllerButton.DPadLeft, left)
+                    .With(ControllerButton.DPadRight, right)
+                    .With(ControllerButton.DPadDown, down)
+                    .With(ControllerButton.DPadUp, up);
+            }
+            if (output != DirectionsOutput.DPad)
+            {
+                set = set
+                    .With(ControllerButton.LeftStickLeft, left || set.Contains(ControllerButton.LeftStickLeft))
+                    .With(ControllerButton.LeftStickRight, right || set.Contains(ControllerButton.LeftStickRight))
+                    .With(ControllerButton.LeftStickDown, down || set.Contains(ControllerButton.LeftStickDown))
+                    .With(ControllerButton.LeftStickUp, up || set.Contains(ControllerButton.LeftStickUp));
+            }
+            return set;
         }
 
         /// <summary>Envía al mando solo los botones que cambiaron, en un único informe.</summary>

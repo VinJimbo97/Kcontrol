@@ -23,6 +23,7 @@ public sealed class CompiledProfile
         Name = source.Name;
         HorizontalSocd = source.Socd.Horizontal;
         VerticalSocd = source.Socd.Vertical;
+        DirectionsOutput = source.DirectionsOutput;
         _buttonByKey = buttonByKey;
         ShortcutModifiers = shortcutModifiers;
     }
@@ -32,6 +33,8 @@ public sealed class CompiledProfile
     public SocdMode HorizontalSocd { get; }
 
     public SocdMode VerticalSocd { get; }
+
+    public DirectionsOutput DirectionsOutput { get; }
 
     /// <summary>Teclas que en ESTE perfil funcionan como modificador de atajos de Windows.</summary>
     public IReadOnlyList<ushort> ShortcutModifiers { get; }

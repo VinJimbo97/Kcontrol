@@ -494,4 +494,129 @@ public class InputRouterTests
         Assert.False(pad1.Sent.Contains(ControllerButton.DPadLeft));
         Assert.False(pad1.Sent.Contains(ControllerButton.DPadRight));
     }
+
+    // ---------- C2: direcciones al stick izquierdo ----------
+
+    private static readonly ControllerButton[] DPadButtons =
+        [ControllerButton.DPadUp, ControllerButton.DPadDown, ControllerButton.DPadLeft, ControllerButton.DPadRight];
+
+    private static readonly ControllerButton[] StickButtons =
+        [ControllerButton.LeftStickUp, ControllerButton.LeftStickDown, ControllerButton.LeftStickLeft, ControllerButton.LeftStickRight];
+
+    // Flecha arriba = scan 0x48 con prefijo E0 (KeyCode 0xE048).
+    private static KeyEvent ArrowUp(int device, bool up) =>
+        new(device, 0x48, KeyFlags.E0 | (up ? KeyFlags.Up : KeyFlags.None), 0);
+
+    private static Profile WithDirections(DirectionsOutput output)
+    {
+        var profile = DefaultProfiles.FightingWasd();
+        profile.DirectionsOutput = output;
+        return profile;
+    }
+
+    [Fact]
+    public void DirectionsOutput_DPad_IsTheDefault_AndStickStaysCentered()
+    {
+        Assert.Equal(DirectionsOutput.DPad, new Profile().DirectionsOutput);
+        var (router, pad1, _) = TwoPlayers();
+
+        Press(router, Down(1, W));
+
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadUp));
+        Assert.All(StickButtons, b => Assert.False(pad1.Sent.Contains(b)));
+    }
+
+    [Fact]
+    public void DirectionsOutput_LeftStick_MovesStick_NotDPad()
+    {
+        var (router, pad1, _) = TwoPlayers(WithDirections(DirectionsOutput.LeftStick));
+
+        Press(router, Down(1, W));
+        Press(router, Down(1, A));
+
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickUp));
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickLeft));
+        Assert.All(DPadButtons, b => Assert.False(pad1.Sent.Contains(b)));
+
+        Press(router, Up(1, W));
+        Press(router, Up(1, A));
+        Assert.True(pad1.Sent.IsEmpty);
+    }
+
+    [Fact]
+    public void DirectionsOutput_Both_MovesDPadAndStick()
+    {
+        var (router, pad1, _) = TwoPlayers(WithDirections(DirectionsOutput.Both));
+
+        Press(router, Down(1, S));
+        Press(router, Down(1, D));
+
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadDown));
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadRight));
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickDown));
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickRight));
+
+        Press(router, Up(1, D));
+        Assert.False(pad1.Sent.Contains(ControllerButton.DPadRight));
+        Assert.False(pad1.Sent.Contains(ControllerButton.LeftStickRight));
+    }
+
+    [Theory]
+    [InlineData(DirectionsOutput.LeftStick)]
+    [InlineData(DirectionsOutput.Both)]
+    public void DirectionsOutput_Stick_UsesSocdResult(DirectionsOutput output)
+    {
+        var profile = WithDirections(output);
+        profile.Socd.Horizontal = SocdMode.Neutral;
+        profile.Socd.Vertical = SocdMode.LastWins;
+        var (router, pad1, _) = TwoPlayers(profile);
+
+        Press(router, Down(1, A));
+        Press(router, Down(1, D)); // neutral: el stick vuelve al centro en X
+        Assert.False(pad1.Sent.Contains(ControllerButton.LeftStickLeft));
+        Assert.False(pad1.Sent.Contains(ControllerButton.LeftStickRight));
+
+        Press(router, Down(1, W));
+        Press(router, Down(1, S)); // última gana: abajo
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickDown));
+        Assert.False(pad1.Sent.Contains(ControllerButton.LeftStickUp));
+
+        Press(router, Up(1, A)); // queda la derecha
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickRight));
+    }
+
+    [Fact]
+    public void KeyBoundDirectlyToStick_MovesStick_EvenWithDPadOutput()
+    {
+        var profile = DefaultProfiles.FightingWasd();
+        profile.Bindings.Add(new KeyBinding("Up", ControllerButton.LeftStickUp));
+        var (router, pad1, _) = TwoPlayers(profile);
+
+        Press(router, ArrowUp(1, up: false));
+
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickUp));
+        Assert.False(pad1.Sent.Contains(ControllerButton.DPadUp));
+
+        Press(router, ArrowUp(1, up: true));
+        Assert.True(pad1.Sent.IsEmpty);
+    }
+
+    [Fact]
+    public void KeyBoundDirectlyToStick_AddsToDirectionsInBothMode()
+    {
+        // W (cruceta → stick) y Flecha arriba (stick directo) mantienen el mismo bit: soltar una no lo apaga.
+        var profile = WithDirections(DirectionsOutput.Both);
+        profile.Bindings.Add(new KeyBinding("Up", ControllerButton.LeftStickUp));
+        var (router, pad1, _) = TwoPlayers(profile);
+
+        Press(router, Down(1, W));
+        Press(router, ArrowUp(1, up: false));
+        Press(router, Up(1, W));
+
+        Assert.True(pad1.Sent.Contains(ControllerButton.LeftStickUp));
+        Assert.False(pad1.Sent.Contains(ControllerButton.DPadUp));
+
+        Press(router, ArrowUp(1, up: true));
+        Assert.True(pad1.Sent.IsEmpty);
+    }
 }

@@ -21,6 +21,32 @@ public class ProfileSerializerTests
         Assert.Equal(original.Bindings, copy.Bindings); // KeyBinding es record: compara por valor
     }
 
+    [Theory]
+    [InlineData(DirectionsOutput.DPad)]
+    [InlineData(DirectionsOutput.LeftStick)]
+    [InlineData(DirectionsOutput.Both)]
+    public void RoundTrip_KeepsDirectionsOutput(DirectionsOutput output)
+    {
+        var original = DefaultProfiles.FightingWasd();
+        original.DirectionsOutput = output;
+        original.Bindings.Add(new KeyBinding("Up", ControllerButton.LeftStickUp));
+
+        var json = ProfileSerializer.Serialize(original);
+        var copy = ProfileSerializer.Deserialize(json);
+
+        Assert.Contains($"\"directionsOutput\": \"{output}\"", json);
+        Assert.Equal(output, copy.DirectionsOutput);
+        Assert.Equal(original.Bindings, copy.Bindings);
+    }
+
+    [Fact]
+    public void MissingDirectionsOutput_DefaultsToDPad()
+    {
+        const string json = """{ "name": "Viejo", "bindings": [ { "key": "W", "button": "DPadUp" } ] }""";
+
+        Assert.Equal(DirectionsOutput.DPad, ProfileSerializer.Deserialize(json).DirectionsOutput);
+    }
+
     [Fact]
     public void Json_IsHumanReadable()
     {

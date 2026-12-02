@@ -20,4 +20,11 @@ public enum ControllerButton
     LeftThumb,
     RightThumb,
     Guide,
+
+    // Stick izquierdo al tope en una dirección (desde un teclado el stick es digital: centro o borde).
+    // Se pueden asignar a teclas, o salen solas de la cruceta con Profile.DirectionsOutput.
+    LeftStickUp,
+    LeftStickDown,
+    LeftStickLeft,
+    LeftStickRight,
 }

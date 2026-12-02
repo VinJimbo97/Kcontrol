@@ -9,6 +9,8 @@ namespace KControl.UI.ViewModels;
 
 public sealed record SocdOption(SocdMode Mode, string Label);
 
+public sealed record DirectionsOutputOption(DirectionsOutput Mode, string Label);
+
 /// <summary>
 /// Editor de un perfil. Trabaja sobre una COPIA: el archivo no cambia hasta pulsar "Guardar".
 /// </summary>
@@ -32,6 +34,13 @@ public sealed partial class ProfileEditorViewModel : ObservableObject
         new(SocdMode.NegativePriority, "Gana abajo"),
     ];
 
+    public static IReadOnlyList<DirectionsOutputOption> DirectionsOutputOptions { get; } =
+    [
+        new(DirectionsOutput.DPad, "Cruceta"),
+        new(DirectionsOutput.LeftStick, "Stick izquierdo"),
+        new(DirectionsOutput.Both, "Cruceta y stick izquierdo"),
+    ];
+
     // Orden y nombres de los botones en el editor.
     private static readonly (ControllerButton Button, string Label)[] Layout =
     [
@@ -52,6 +61,10 @@ public sealed partial class ProfileEditorViewModel : ObservableObject
         (ControllerButton.LeftThumb, "L3 (stick izq.)"),
         (ControllerButton.RightThumb, "R3 (stick der.)"),
         (ControllerButton.Guide, "Guide (botón Xbox)"),
+        (ControllerButton.LeftStickUp, "Stick izq. ↑"),
+        (ControllerButton.LeftStickDown, "Stick izq. ↓"),
+        (ControllerButton.LeftStickLeft, "Stick izq. ←"),
+        (ControllerButton.LeftStickRight, "Stick izq. →"),
     ];
 
     private readonly MainViewModel _main;
@@ -66,6 +79,7 @@ public sealed partial class ProfileEditorViewModel : ObservableObject
         AllowWindowsShortcuts = profile.AllowWindowsShortcuts;
         SocdHorizontal = profile.Socd?.Horizontal ?? SocdMode.Neutral;
         SocdVertical = profile.Socd?.Vertical ?? SocdMode.Neutral;
+        DirectionsOutput = profile.DirectionsOutput;
 
         foreach (var (button, label) in Layout) Rows.Add(new BindingRowViewModel(this, button, label));
 
@@ -112,6 +126,9 @@ public sealed partial class ProfileEditorViewModel : ObservableObject
     public partial SocdMode SocdVertical { get; set; }
 
     [ObservableProperty]
+    public partial DirectionsOutput DirectionsOutput { get; set; }
+
+    [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     public partial bool IsDirty { get; set; }
 
@@ -123,6 +140,7 @@ public sealed partial class ProfileEditorViewModel : ObservableObject
     partial void OnAllowWindowsShortcutsChanged(bool value) => Changed();
     partial void OnSocdHorizontalChanged(SocdMode value) => Changed();
     partial void OnSocdVerticalChanged(SocdMode value) => Changed();
+    partial void OnDirectionsOutputChanged(DirectionsOutput value) => Changed();
 
     /// <summary>Construye el perfil con lo que hay ahora en el editor.</summary>
     public Profile Build() => new()
@@ -130,6 +148,7 @@ public sealed partial class ProfileEditorViewModel : ObservableObject
         Name = Name.Trim(),
         AllowWindowsShortcuts = AllowWindowsShortcuts,
         Socd = new SocdSettings { Horizontal = SocdHorizontal, Vertical = SocdVertical },
+        DirectionsOutput = DirectionsOutput,
         Bindings = Rows.SelectMany(r => r.Keys.Select(k => new KeyBinding(k, r.Button))).ToList(),
     };
 
