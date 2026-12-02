@@ -31,6 +31,15 @@ public sealed unsafe class InterceptionInputSource : IInputSource
     private const uint WaitTimeoutMs = 100;
 
     private readonly InterceptionContextHandle _context;
+
+    /// <summary>
+    /// Segundo contexto, SOLO para consultar qué teclados hay (<see cref="GetKeyboards"/>, lo llama la UI cada
+    /// 0,5 s). Cada contexto abre sus propios handles al driver. Los handles de Interception son síncronos, y
+    /// Windows atiende de una en una las operaciones sobre un mismo handle síncrono: con un único contexto, la
+    /// consulta de la UI y el Receive del hilo de input podrían esperar uno al otro. Si no se puede abrir, se
+    /// usa el principal (igual que antes).
+    /// </summary>
+    private readonly InterceptionContextHandle _queryContext;
     private Thread? _thread;
     private volatile bool _running;
     private KeyEventHandler? _handler;
@@ -56,6 +65,14 @@ public sealed unsafe class InterceptionInputSource : IInputSource
             throw new InterceptionNotAvailableException(
                 "El driver Interception no responde. ¿Está instalado y reiniciaste el PC después? (ver README.md).");
         }
+
+        var query = InterceptionNative.CreateContext();
+        if (query.IsInvalid)
+        {
+            query.Dispose();
+            query = _context;
+        }
+        _queryContext = query;
     }
 
     /// <summary>
@@ -85,7 +102,7 @@ public sealed unsafe class InterceptionInputSource : IInputSource
             uint bytes;
             fixed (char* ptr = buffer)
             {
-                bytes = InterceptionNative.GetHardwareId(_context, device, ptr, (uint)(buffer.Length * sizeof(char)));
+                bytes = InterceptionNative.GetHardwareId(_queryContext, device, ptr, (uint)(buffer.Length * sizeof(char)));
             }
 
             if (bytes == 0) continue; // no hay teclado en este número
@@ -134,9 +151,13 @@ public sealed unsafe class InterceptionInputSource : IInputSource
         _handler = null;
     }
 
+    /// <summary>True si las consultas de dispositivos usan su propio contexto (lo normal).</summary>
+    public bool HasSeparateQueryContext => !ReferenceEquals(_queryContext, _context);
+
     public void Dispose()
     {
         Stop();
+        if (HasSeparateQueryContext) _queryContext.Dispose();
         _context.Dispose();
     }
 
