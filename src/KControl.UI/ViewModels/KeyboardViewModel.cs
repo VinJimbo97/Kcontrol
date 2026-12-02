@@ -30,8 +30,6 @@ public sealed partial class KeyboardViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsActive { get; set; }
 
-    public DateTime LastActivity { get; set; }
-
     private static string Describe(string hardwareId)
     {
         if (hardwareId.StartsWith("ACPI", StringComparison.OrdinalIgnoreCase)) return "Integrado (ACPI) · normalmente el del portátil";

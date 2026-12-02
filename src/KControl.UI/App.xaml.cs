@@ -97,8 +97,6 @@ public partial class App : Application
         {
             _window.Show();
         }
-
-        _ = RunEventLoopAsync();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -135,18 +133,6 @@ public partial class App : Application
         System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
 
         Log.Info($"Baja latencia: power throttling desactivado={throttlingOff}, prioridad=High, GC=SustainedLowLatency.");
-    }
-
-    private async Task RunEventLoopAsync()
-    {
-        try
-        {
-            await _viewModel!.RunEventLoopAsync();
-        }
-        catch (Exception ex)
-        {
-            Log.Error("El bucle de eventos terminó con error", ex);
-        }
     }
 
     private void UpdateStateVisuals(AppState state)

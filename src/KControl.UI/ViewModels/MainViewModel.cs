@@ -13,10 +13,6 @@ using KControl.UI.Services;
 
 namespace KControl.UI.ViewModels;
 
-/// <summary>
-/// Cerebro de la ventana. Todo lo de aquí corre en el hilo de la UI: los eventos del hilo de input
-/// llegan por el canal del motor y se procesan en <see cref="RunEventLoopAsync"/>.
-/// </summary>
 /// <summary>Qué driver falló al arrancar (para mostrar la ayuda adecuada).</summary>
 public enum StartupFailure
 {
@@ -25,10 +21,24 @@ public enum StartupFailure
     ViGEm,
 }
 
+/// <summary>
+/// Cerebro de la ventana. Todo lo de aquí corre en el hilo de la UI: los eventos del hilo de input
+/// llegan por el canal del motor y se vacían en <see cref="DrainEngineEvents"/>.
+/// </summary>
 public sealed partial class MainViewModel : ObservableObject
 {
+    /// <summary>
+    /// Cada cuánto la UI vacía el canal del motor (~60 veces por segundo). Para la vista sobra; y como la
+    /// UI no se queda esperando en el canal, el hilo de input nunca tiene que despertarla.
+    /// </summary>
+    private static readonly TimeSpan EventPollInterval = TimeSpan.FromMilliseconds(16);
+
+    /// <summary>Tiempo que el indicador de actividad de un teclado sigue encendido tras una tecla.</summary>
+    private static readonly TimeSpan ActivityGlow = TimeSpan.FromMilliseconds(250);
+
     private readonly KControlEngine? _engine;
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _eventTimer;
     private readonly List<long> _recentLatencies = [];
     private PlayerViewModel? _identifyingPlayer;
     private BindingRowViewModel? _captureRow;
@@ -61,6 +71,10 @@ public sealed partial class MainViewModel : ObservableObject
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _timer.Tick += (_, _) => OnTimer();
         _timer.Start();
+
+        _eventTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = EventPollInterval };
+        _eventTimer.Tick += (_, _) => DrainEngineEvents();
+        if (engine is not null) _eventTimer.Start();
     }
 
     /// <summary>Para la bandeja del sistema y el icono de la ventana.</summary>
@@ -192,13 +206,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ eventos del motor
 
-    /// <summary>Lee los eventos del hilo de input. Al llamarse desde el hilo de la UI, cada vuelta del bucle
-    /// continúa en ese mismo hilo (await recuerda el "contexto de sincronización").</summary>
-    public async Task RunEventLoopAsync()
+    /// <summary>
+    /// Vacía los eventos que dejó el hilo de input (con <c>TryRead</c>, sin <c>await</c>: ver
+    /// <see cref="KControlEngine"/>) y actualiza los indicadores de actividad. Lo llama un temporizador.
+    /// </summary>
+    private void DrainEngineEvents()
     {
         if (_engine is null) return;
 
-        await foreach (var ev in _engine.Events.ReadAllAsync())
+        while (_engine.Events.TryRead(out var ev))
         {
             try
             {
@@ -210,18 +226,25 @@ public sealed partial class MainViewModel : ObservableObject
                 StatusMessage = $"Error: {ex.Message}";
             }
         }
+
+        UpdateActivityIndicators();
+    }
+
+    private void UpdateActivityIndicators()
+    {
+        foreach (var keyboard in Keyboards)
+        {
+            var last = _engine!.GetLastKeyTimestamp(keyboard.DeviceId);
+            var active = last != 0 && Stopwatch.GetElapsedTime(last) < ActivityGlow;
+            if (keyboard.IsActive != active) keyboard.IsActive = active;
+        }
     }
 
     private void Handle(in EngineEvent ev)
     {
         switch (ev.Kind)
         {
-            case EngineEventKind.KeyActivity:
-                MarkActivity(ev.DeviceId);
-                break;
-
             case EngineEventKind.ControllerUpdated:
-                MarkActivity(ev.DeviceId);
                 foreach (var player in Players)
                 {
                     if (player.DeviceId == ev.DeviceId) player.Buttons.Update(ev.Buttons);
@@ -420,20 +443,6 @@ public sealed partial class MainViewModel : ObservableObject
         SyncPlayersFromEngine();
     }
 
-    private void MarkActivity(int deviceId)
-    {
-        var keyboard = Keyboards.FirstOrDefault(k => k.DeviceId == deviceId);
-        if (keyboard is null)
-        {
-            RefreshKeyboards(); // teclado recién conectado
-            keyboard = Keyboards.FirstOrDefault(k => k.DeviceId == deviceId);
-            if (keyboard is null) return;
-        }
-
-        keyboard.LastActivity = DateTime.UtcNow;
-        keyboard.IsActive = true;
-    }
-
     private int _timerTicks;
 
     /// <summary>Cada 0,5 s: ¿se desenchufó o reenchufó algún teclado?</summary>
@@ -501,12 +510,6 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (++_timerTicks % 5 == 0) CheckDevices();
         CheckInputErrors();
-
-        var now = DateTime.UtcNow;
-        foreach (var keyboard in Keyboards)
-        {
-            if (keyboard.IsActive && now - keyboard.LastActivity > TimeSpan.FromMilliseconds(250)) keyboard.IsActive = false;
-        }
 
         if (_latencyDirty)
         {
@@ -735,5 +738,9 @@ public sealed partial class MainViewModel : ObservableObject
         HideOverlay();
     }
 
-    public void Shutdown() => _timer.Stop();
+    public void Shutdown()
+    {
+        _timer.Stop();
+        _eventTimer.Stop();
+    }
 }

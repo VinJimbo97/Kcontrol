@@ -11,8 +11,6 @@ namespace KControl.UI.Services;
 
 public enum EngineEventKind
 {
-    /// <summary>Se pulsó una tecla en un teclado (para el indicador de actividad).</summary>
-    KeyActivity,
     KeyboardIdentified,
     ControllerUpdated,
     Panic,
@@ -30,8 +28,15 @@ public readonly record struct EngineEvent(
 /// <remarks>
 /// <para>
 /// La UI nunca toca el hilo de input directamente: este le manda <see cref="EngineEvent"/> por un
-/// <see cref="Channel{T}"/> y la UI los lee a su ritmo (<see cref="Events"/>). Si la UI se atasca,
-/// el hilo de input sigue a toda velocidad: escribir en un canal sin límite nunca bloquea.
+/// <see cref="Channel{T}"/> y la UI lo VACÍA con un temporizador (<see cref="Events"/>, <c>TryRead</c>).
+/// Importante: la UI no debe hacer <c>await ReadAsync</c>. Con un lector esperando, cada <c>TryWrite</c>
+/// "despertaría" al hilo de la UI DESDE el hilo de input (Dispatcher.BeginInvoke: crea objetos y hace un
+/// PostMessage) antes de devolver la decisión de la tecla. Sin lector esperando, escribir solo encola.
+/// </para>
+/// <para>
+/// El canal tiene un límite (<see cref="EventCapacity"/>): si la UI se atasca, se descartan los eventos más
+/// viejos en vez de crecer sin fin. La actividad de cada teclado (el puntito verde) ni siquiera pasa por el
+/// canal: es una marca de tiempo por teclado (<see cref="GetLastKeyTimestamp"/>).
 /// </para>
 /// <para>
 /// Los métodos públicos (asignar jugadores, etc.) se llaman desde el hilo de la UI.
@@ -53,11 +58,24 @@ public sealed class KControlEngine : IDisposable
     private readonly Profile?[] _playerProfile = new Profile?[MaxPlayers];
     private IReadOnlyList<KeyboardDevice> _lastDevices = [];
 
-    private readonly Channel<EngineEvent> _events = Channel.CreateUnbounded<EngineEvent>(new UnboundedChannelOptions
-    {
-        SingleReader = true,
-        SingleWriter = true,
-    });
+    /// <summary>Eventos que caben en el canal antes de descartar los más viejos.</summary>
+    public const int EventCapacity = 1024;
+
+    private readonly Channel<EngineEvent> _events = CreateEventChannel();
+
+    // Última tecla pulsada por teclado (ticks de Stopwatch). La escribe el hilo de input, la lee la UI.
+    private readonly long[] _lastKeyTimestamp = new long[InterceptionDeviceSlots];
+
+    /// <summary>Interception numera los teclados 1–10; dejamos margen (el router admite hasta 32).</summary>
+    private const int InterceptionDeviceSlots = 33;
+
+    private static Channel<EngineEvent> CreateEventChannel() =>
+        Channel.CreateBounded<EngineEvent>(new BoundedChannelOptions(EventCapacity)
+        {
+            SingleReader = true,
+            SingleWriter = true,
+            FullMode = BoundedChannelFullMode.DropOldest,
+        });
 
     private KControlEngine(InterceptionInputSource source, ViGEmControllerHost host)
     {
@@ -99,10 +117,10 @@ public sealed class KControlEngine : IDisposable
         InputRouter.WarmUp();
 
         // El canal de eventos también: el código de Channel<EngineEvent> se compila al primer uso.
-        var channel = Channel.CreateUnbounded<EngineEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        var channel = CreateEventChannel();
         for (var i = 0; i < 100; i++)
         {
-            channel.Writer.TryWrite(new EngineEvent(EngineEventKind.KeyActivity, 1, 0x11, default, Stopwatch.GetTimestamp()));
+            channel.Writer.TryWrite(new EngineEvent(EngineEventKind.ControllerUpdated, 1, 0x11, default, Stopwatch.GetTimestamp()));
             channel.Reader.TryRead(out _);
         }
 
@@ -113,7 +131,12 @@ public sealed class KControlEngine : IDisposable
         Log.Info($"Calentamiento del camino caliente: {watch.Elapsed.TotalMilliseconds:F1} ms");
     }
 
+    /// <summary>Eventos del hilo de input. Leer SOLO con <c>TryRead</c> (ver la nota de la clase).</summary>
     public ChannelReader<EngineEvent> Events => _events.Reader;
+
+    /// <summary>Momento (ticks de Stopwatch) de la última tecla pulsada en ese teclado; 0 si ninguna.</summary>
+    public long GetLastKeyTimestamp(int deviceId) =>
+        deviceId > 0 && deviceId < _lastKeyTimestamp.Length ? Volatile.Read(ref _lastKeyTimestamp[deviceId]) : 0;
 
     public Exception? LastInputError => _source.LastHandlerError;
 
@@ -286,22 +309,25 @@ public sealed class KControlEngine : IDisposable
     {
         var decision = _router.Process(e, out var result);
 
+        // Indicador de actividad: solo una escritura en un array (nada de canal por cada tecla).
+        if (e.IsKeyDown && (uint)e.DeviceId < (uint)_lastKeyTimestamp.Length)
+        {
+            Volatile.Write(ref _lastKeyTimestamp[e.DeviceId], e.Timestamp);
+        }
+
+        if (result.Kind == RouteResultKind.None) return decision;
+
         var kind = result.Kind switch
         {
             RouteResultKind.KeyboardIdentified => EngineEventKind.KeyboardIdentified,
             RouteResultKind.ControllerUpdated => EngineEventKind.ControllerUpdated,
             RouteResultKind.Panic => EngineEventKind.Panic,
             RouteResultKind.GameModeToggled => EngineEventKind.GameModeToggled,
-            RouteResultKind.KeyCaptured => EngineEventKind.KeyCaptured,
-            _ => EngineEventKind.KeyActivity,
+            _ => EngineEventKind.KeyCaptured,
         };
 
-        if (kind != EngineEventKind.KeyActivity || e.IsKeyDown)
-        {
-            var latency = kind == EngineEventKind.ControllerUpdated ? Stopwatch.GetTimestamp() - e.Timestamp : 0;
-            _events.Writer.TryWrite(new EngineEvent(kind, e.DeviceId, e.KeyCode, result.Buttons, latency));
-        }
-
+        var latency = kind == EngineEventKind.ControllerUpdated ? Stopwatch.GetTimestamp() - e.Timestamp : 0;
+        _events.Writer.TryWrite(new EngineEvent(kind, e.DeviceId, e.KeyCode, result.Buttons, latency));
         return decision;
     }
 }
