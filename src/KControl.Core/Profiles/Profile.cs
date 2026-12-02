@@ -50,4 +50,13 @@ public enum SocdMode
 
     /// <summary>Gana la última dirección pulsada; al soltarla, vuelve la otra si sigue pulsada.</summary>
     LastWins,
+
+    /// <summary>Gana siempre la dirección negativa: izquierda (eje horizontal) o abajo (eje vertical).</summary>
+    NegativePriority,
+
+    /// <summary>
+    /// Gana siempre la dirección positiva: derecha (horizontal) o ARRIBA (vertical). En el eje vertical es
+    /// el estándar de los controladores tipo Hitbox: arriba + abajo = arriba (y izq. + der. = neutral).
+    /// </summary>
+    PositivePriority,
 }

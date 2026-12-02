@@ -8,6 +8,8 @@ public class SocdResolverTests
     [Theory]
     [InlineData(SocdMode.Neutral)]
     [InlineData(SocdMode.LastWins)]
+    [InlineData(SocdMode.NegativePriority)]
+    [InlineData(SocdMode.PositivePriority)]
     public void SingleDirection_PassesThrough(SocdMode mode)
     {
         Assert.Equal((true, false), SocdResolver.Resolve(true, false, AxisDirection.Negative, mode));
@@ -19,6 +21,16 @@ public class SocdResolverTests
     public void Neutral_BothHeld_GivesNothing()
     {
         Assert.Equal((false, false), SocdResolver.Resolve(true, true, AxisDirection.Positive, SocdMode.Neutral));
+    }
+
+    [Theory]
+    [InlineData(AxisDirection.Negative)]
+    [InlineData(AxisDirection.Positive)]
+    public void Priority_BothHeld_AlwaysGivesThePreferredSide(AxisDirection lastPressed)
+    {
+        // Da igual cuál se pulsó último: gana siempre la dirección elegida.
+        Assert.Equal((true, false), SocdResolver.Resolve(true, true, lastPressed, SocdMode.NegativePriority));
+        Assert.Equal((false, true), SocdResolver.Resolve(true, true, lastPressed, SocdMode.PositivePriority));
     }
 
     [Fact]

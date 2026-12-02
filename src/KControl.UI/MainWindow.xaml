@@ -154,12 +154,12 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="SOCD horizontal (← + → a la vez)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{x:Static vm:ProfileEditorViewModel.SocdOptions}" DisplayMemberPath="Label"
+                                <ComboBox ItemsSource="{x:Static vm:ProfileEditorViewModel.SocdHorizontalOptions}" DisplayMemberPath="Label"
                                           SelectedValuePath="Mode" SelectedValue="{Binding SocdHorizontal}" MinWidth="220" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="SOCD vertical (↑ + ↓ a la vez)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{x:Static vm:ProfileEditorViewModel.SocdOptions}" DisplayMemberPath="Label"
+                                <ComboBox ItemsSource="{x:Static vm:ProfileEditorViewModel.SocdVerticalOptions}" DisplayMemberPath="Label"
                                           SelectedValuePath="Mode" SelectedValue="{Binding SocdVertical}" MinWidth="220" />
                             </StackPanel>
                         </Grid>

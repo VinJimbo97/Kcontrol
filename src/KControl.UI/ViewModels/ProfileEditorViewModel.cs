@@ -14,10 +14,22 @@ public sealed record SocdOption(SocdMode Mode, string Label);
 /// </summary>
 public sealed partial class ProfileEditorViewModel : ObservableObject
 {
-    public static IReadOnlyList<SocdOption> SocdOptions { get; } =
+    /// <summary>Opciones de SOCD para izquierda + derecha.</summary>
+    public static IReadOnlyList<SocdOption> SocdHorizontalOptions { get; } =
     [
         new(SocdMode.Neutral, "Neutral (se anulan)"),
         new(SocdMode.LastWins, "Gana la última pulsada"),
+        new(SocdMode.NegativePriority, "Gana izquierda"),
+        new(SocdMode.PositivePriority, "Gana derecha"),
+    ];
+
+    /// <summary>Opciones de SOCD para arriba + abajo ("gana arriba" es el estándar tipo Hitbox).</summary>
+    public static IReadOnlyList<SocdOption> SocdVerticalOptions { get; } =
+    [
+        new(SocdMode.Neutral, "Neutral (se anulan)"),
+        new(SocdMode.LastWins, "Gana la última pulsada"),
+        new(SocdMode.PositivePriority, "Gana arriba (estilo Hitbox)"),
+        new(SocdMode.NegativePriority, "Gana abajo"),
     ];
 
     // Orden y nombres de los botones en el editor.

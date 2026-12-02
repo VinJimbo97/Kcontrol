@@ -472,4 +472,26 @@ public class InputRouterTests
         Assert.NotEqual(RouteResultKind.Panic, result.Kind);
         Assert.True(router.Enabled);
     }
+
+    [Fact]
+    public void Socd_HitboxStyle_UpPlusDownIsUp_LeftPlusRightIsNeutral()
+    {
+        var profile = DefaultProfiles.FightingWasd();
+        profile.Socd.Horizontal = SocdMode.Neutral;
+        profile.Socd.Vertical = SocdMode.PositivePriority;
+        var (router, pad1, _) = TwoPlayers(profile);
+
+        Press(router, Down(1, W));
+        Press(router, Down(1, S)); // abajo pulsado DESPUÉS: con "gana arriba" sigue arriba
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadUp));
+        Assert.False(pad1.Sent.Contains(ControllerButton.DPadDown));
+
+        Press(router, Up(1, W)); // al soltar arriba, queda abajo
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadDown));
+
+        Press(router, Down(1, A));
+        Press(router, Down(1, D));
+        Assert.False(pad1.Sent.Contains(ControllerButton.DPadLeft));
+        Assert.False(pad1.Sent.Contains(ControllerButton.DPadRight));
+    }
 }

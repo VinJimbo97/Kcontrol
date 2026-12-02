@@ -52,6 +52,8 @@ public static class SocdResolver
         return mode switch
         {
             SocdMode.LastWins => lastPressed == AxisDirection.Negative ? (true, false) : (false, true),
+            SocdMode.NegativePriority => (true, false),
+            SocdMode.PositivePriority => (false, true),
             _ => (false, false), // Neutral
         };
     }
