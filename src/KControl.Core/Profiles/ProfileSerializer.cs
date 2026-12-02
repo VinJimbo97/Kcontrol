@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KControl.Core.IO;
 
 namespace KControl.Core.Profiles;
 
@@ -39,27 +40,11 @@ public static class ProfileSerializer
 
     public static Profile Load(string path) => Deserialize(File.ReadAllText(path));
 
-    /// <summary>
-    /// Guarda de forma ATÓMICA: escribe un archivo temporal al lado y luego lo mueve encima del original.
-    /// Mover dentro de la misma carpeta es una sola operación del sistema de archivos, así que si la app se
-    /// cierra o se va la luz a mitad, queda el perfil viejo o el nuevo, nunca uno a medio escribir.
-    /// </summary>
+    /// <summary>Guarda de forma atómica (ver <see cref="AtomicFile"/>): nunca queda un perfil a medio escribir.</summary>
     public static void Save(Profile profile, string path)
     {
-        var fullPath = Path.GetFullPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-
         var json = Serialize(profile); // antes de tocar el disco: si falla, no queda nada a medias
-        var temp = fullPath + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, json);
-            File.Move(temp, fullPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp)) File.Delete(temp);
-        }
+        AtomicFile.WriteAllText(path, json);
     }
 
     private static string FirstLine(string message)
