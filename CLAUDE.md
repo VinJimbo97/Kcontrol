@@ -84,12 +84,12 @@ Decisiones tomadas:
   - El perfil NO guarda el teclado: se asigna en ejecución con "pulsa una tecla". Un mismo perfil puede usarse en varios teclados.
   - Validación solo intra-perfil: tecla desconocida, tecla repetida (también escrita distinto: "w"/"W"/"0x11"), FakeShift, sin teclas, sin nombre. Dos teclas → mismo botón SÍ se permite (contador por botón).
   - Teclas sin botón en un teclado-mando: se bloquean (no llegan al juego) salvo atajos.
-  - SOCD por eje (`socd.horizontal` / `socd.vertical`): `Neutral` (por defecto) o `LastWins`.
+  - SOCD por eje (`socd.horizontal` / `socd.vertical`): `Neutral` (por defecto), `LastWins`, `NegativePriority` (gana izquierda/abajo) o `PositivePriority` (gana derecha/arriba; "gana arriba" estilo Hitbox = vertical `PositivePriority`).
   - `InputRouter` protege su estado con `System.Threading.Lock` (Process en el hilo de input; Assign/Unassign/Enabled desde la UI). Compilar perfiles y conectar mandos se hace fuera del lock.
   - Las auto-repeticiones no tocan el mando (`KeyBlocker.Process(..., out isRepeat)`).
 - Fase 5 · UI (WPF):
   - Tema Fluent de WPF (`PresentationFramework.Fluent`, sigue claro/oscuro del sistema). Colores del tema SIEMPRE con `DynamicResource`. MVVM con CommunityToolkit.Mvvm (propiedades parciales `[ObservableProperty]`, `[RelayCommand]`).
-  - `Services/KControlEngine`: une Interception + ViGEm + `InputRouter`; manda `EngineEvent` (struct) por un `Channel` que `MainViewModel.RunEventLoopAsync` lee en el hilo de UI. Jugador = slot 0–3 con su mando; al quitar el teclado el mando se desconecta y se crea uno nuevo.
+  - `Services/KControlEngine`: une Interception + ViGEm + `InputRouter`; manda `EngineEvent` (struct) por un `Channel` acotado (1024, `DropOldest`) que la UI vacía con `TryRead` en un `DispatcherTimer` de 16 ms (`MainViewModel.DrainEngineEvents`). Nunca `await ReadAsync`: con un lector esperando, cada `TryWrite` despertaría a la UI desde el hilo de input. La actividad de cada teclado no pasa por el canal: marca de tiempo por teclado (`GetLastKeyTimestamp`). Jugador = slot 0–3 con su mando; al quitar el teclado el mando se desconecta y se crea uno nuevo.
   - Atajo global Ctrl+Alt+F12 = activar/pausar, detectado en `InputRouter` (nivel driver: funciona con el juego en pantalla completa). Pánico pausa; Ctrl+Alt+F12 reactiva.
   - `InputRouter.CaptureNextKey`: "pulsa la tecla para este botón" (cualquier teclado, cualquier tecla incl. modificadores; se consume con `forceBlock`). La identificación de teclado también funciona en pausa.
   - Bandeja: NotifyIcon de WinForms (`UseWindowsForms`, usings de WinForms quitados para no chocar con WPF), icono dibujado con GDI+ (verde/gris/rojo). La X oculta; "Salir" cierra. Instancia única con `Mutex` `Local\KControl.SingleInstance`.
@@ -97,9 +97,19 @@ Decisiones tomadas:
 - Fase 6 · latencia y robustez:
   - `tools/KControl.Bench` (Release) en la máquina del usuario: router ≈ 56–72 ns/tecla y 0 GCs; canal ≈ 35 ns; ViGEm `SubmitReport` mediana ≈ 12–19 µs, p99 67–330 µs, máx hasta ~3 ms (varía entre ejecuciones). Conclusión: >99 % de la latencia es el driver ViGEm; nuestro código es despreciable.
   - El pico de ~11 ms de la Fase 3 era arranque en frío (JIT). Ahora: `InputRouter.WarmUp()` + `RuntimeHelpers.PrepareMethod` de los P/Invoke de Interception y de `OnKey` antes de capturar. `[MethodImpl(AggressiveOptimization)]` en los métodos calientes (compilan directo a código optimizado, sin pasar por Tier0).
-  - `PowerThrottling` (KControl.Input/Windows): opt-out de EcoQoS para proceso e hilo de input. App: prioridad de proceso High, `GCLatencyMode.SustainedLowLatency`.
+  - `PowerThrottling` (KControl.Input/Windows): opt-out de EcoQoS para proceso e hilo de input. `GCLatencyMode.SustainedLowLatency`.
+  - Prioridad: solo el hilo de input sube (`ThreadScheduling`: `THREAD_PRIORITY_TIME_CRITICAL` + MMCSS "Games"); el proceso queda en Normal (con High, la UI y el GC competían con el juego). Lo conseguido se registra en el log.
   - Tests `HotPathAllocationTests`: `InputRouter.Process`, `KeyBlocker.Process` y `CtrlAltHotkeyDetector.Process` asignan 0 bytes.
-  - Desconexión: la UI llama `KControlEngine.CheckDevices()` cada 0,5 s → `DeviceReconciler`. Teclado perdido (o su número ocupado por OTRO HardwareId) → `router.Unassign` (suelta botones) pero el MANDO SIGUE CONECTADO. Reconexión automática solo si es inequívoca: mismo HardwareId, teclado recién aparecido (no estaba en la lista anterior) y un único jugador esperando / un único candidato.
+  - Errores del hilo de input: `InterceptionInputSource` cuenta las excepciones del handler (la tecla pasa a Windows) y la UI las avisa (mensaje + log).
+  - Interception usa un contexto aparte para `GetKeyboards` (la consulta periódica no compite con `Receive` del hilo de input).
+  - Desconexión: la UI llama `KControlEngine.CheckDevices()` cada 0,5 s → `DeviceReconciler`. Todo teclado desaparecido (o cuyo número ahora es de otro HardwareId) pasa por `InputRouter.ForgetDevice`: olvida sus teclas mantenidas (el "soltó" nunca llegará). Teclado perdido (o su número ocupado por OTRO HardwareId) → `router.Unassign` (suelta botones) pero el MANDO SIGUE CONECTADO. Reconexión automática solo si es inequívoca: mismo HardwareId, teclado recién aparecido (no estaba en la lista anterior) y un único jugador esperando / un único candidato.
+- Mejoras posteriores (rama `mejoras`):
+  - Guardado atómico (`Core/IO/AtomicFile`: `.tmp` + `File.Move`) para perfiles y `players.json`. `kcontrol.log` rota al pasar de 1 MB.
+  - `AssignPlayer` conecta el mando ANTES de quitarle el teclado a otro jugador: si ViGEm falla, nada cambia.
+  - Direcciones al stick (`Profile.DirectionsOutput`: `DPad` por defecto, `LeftStick`, `Both`). El router aplica SOCD y luego copia las direcciones a la cruceta y/o al stick. Botones `LeftStickUp/Down/Left/Right` asignables a teclas (se suman, sin SOCD propio). `Xbox360VirtualController` los manda con `SetAxisValue` a ±32767 (las dos opuestas a la vez = centro).
+  - Jugadores entre sesiones: `players.json` en la carpeta de datos (`{ "players": [{ slot, hardwareId, profileFile }] }`, `profileFile` sin carpeta). Se guarda tras cada asignación, quitar teclado, cambio de perfil o recarga de perfiles (nunca antes de haberlo leído). Al arrancar, `PlayerRestorer.Resolve` reasigna solo si el HardwareId tiene UN teclado conectado y UN jugador guardado, y el perfil existe y es válido. Los no restaurados (teclado sin enchufar...) se siguen guardando mientras nadie ocupe su slot ni su teclado (`PlayerRestorer.Merge`).
+  - CI: `.github/workflows/ci.yml` (windows-latest, .NET 10): restore, build Release de toda la solución y `dotnet test` de Core (resultados `.trx` como artefacto). No necesita drivers.
+  - En Linux (desarrollo sin Windows): `dotnet build KControl.sln -p:EnableWindowsTargeting=true` + `dotnet test`; la app solo se prueba en Windows.
 - Fase 7 · empaquetado:
   - Versión en `Directory.Build.props` (`<Version>`). `build\package.ps1`: descarga drivers si faltan (`build\get-drivers.ps1` → `lib\`, gitignored), tests, `dotnet publish -p:PublishProfileKControl=true` (self-contained, single-file comprimido, ReadyToRun, win-x64), arma `artifacts\stage\KControl` y genera `KControl-<v>-portable.zip` y `KControl-<v>-setup.exe`.
   - `interception.dll` con `ExcludeFromSingleFile` (LGPL-3.0: debe poder reemplazarse) → va junto al .exe. Licencias en `THIRD-PARTY-NOTICES.txt` y `Drivers\*\LICENSE*`. Interception = solo uso no comercial.
@@ -146,6 +156,7 @@ Decisiones tomadas:
 ## Siguiente tarea para Claude
 
 1. Cuando el usuario confirme la Fase 7 (instalar con el setup.exe, abrir desde el menú Inicio, desinstalar), marcarla como hecha.
-2. Ideas pendientes (no pedidas aún): recordar jugador → perfil/HardwareId entre sesiones; elegir licencia propia de KControl para el repo; firmar el .exe (evita avisos de SmartScreen); GitHub Release con los dos paquetes.
+2. Que el usuario pruebe en Windows lo de la rama `mejoras` (stick izquierdo en `joy.cpl`, restaurar jugadores al reabrir la app) y que el CI pase en GitHub.
+3. Ideas pendientes (no pedidas aún): elegir licencia propia de KControl para el repo; firmar el .exe (evita avisos de SmartScreen); GitHub Release con los dos paquetes.
 
 Instalación de drivers y verificación: ver `README.md`.

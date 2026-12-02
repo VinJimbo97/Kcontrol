@@ -76,6 +76,9 @@ dotnet run --project src/KControl.UI
 - **Si se desenchufa el teclado de un jugador:** sus botones se sueltan solos y su mando virtual **sigue
   conectado** (el juego no pierde al jugador). Al volver a enchufarlo se reasigna solo, salvo que haya dos
   teclados idénticos en juego: entonces usa «Asignar teclado».
+- **Jugadores recordados:** la app guarda en `players.json` (junto a los perfiles, en `%APPDATA%\KControl` o en
+  `Data\` si es portable) qué teclado y qué perfil tenía cada jugador. Al volver a abrirla, los reasigna solos
+  si no hay dudas: ese teclado está enchufado y no hay otro idéntico (mismo modelo/puerto). Si no, «Asignar teclado».
 - Si un teclado no vuelve a aparecer tras muchas desconexiones, reinicia el PC (bug conocido de Interception).
 
 ## Medir la latencia (Fase 6)
@@ -116,6 +119,12 @@ dotnet test
 dotnet run --project tools/KControl.Prototype
 ```
 
+En Linux/macOS se puede compilar y pasar los tests (no ejecutar la app):
+`dotnet build KControl.sln -p:EnableWindowsTargeting=true` y `dotnet test tests/KControl.Core.Tests -p:EnableWindowsTargeting=true`.
+
+**CI:** cada push a `main`/`mejoras` y cada pull request compila la solución y pasa los tests en
+`windows-latest` (`.github/workflows/ci.yml`). No necesita los drivers.
+
 El prototipo tiene un modo por fase (sin argumento muestra un menú):
 
 | Modo | Comando | Qué hace |
@@ -148,8 +157,9 @@ el **mando 2** el segundo, etc.; si hay menos perfiles que mandos, se repite el 
   "allowWindowsShortcuts": true,          // Ctrl/Alt/Win sin asignar = atajos de Windows
   "socd": {
     "horizontal": "Neutral",              // Izq.+Der.:  "Neutral" (ninguna) o "LastWins" (gana la última)
-    "vertical": "Neutral"                 // Arr.+Abajo: igual
+    "vertical": "PositivePriority"        // Arr.+Abajo: igual, o "NegativePriority"/"PositivePriority" (gana abajo/arriba)
   },
+  "directionsOutput": "DPad",             // "DPad" (cruceta), "LeftStick" (stick izquierdo) o "Both" (los dos)
   "bindings": [
     { "key": "W", "button": "DPadUp" },
     { "key": "A", "button": "DPadLeft" }
@@ -163,7 +173,13 @@ el **mando 2** el segundo, etc.; si hay menos perfiles que mandos, se repite el 
   `F1`–`F12`, `Semicolon` (la Ñ), `Comma`, `Period`, `Slash`, `IntlBackslash` (la tecla `< >`)...
   Si no sabes el nombre, usa el modo `detect`: muestra el nombre de cada tecla que pulses.
 - **Botones:** `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `A`, `B`, `X`, `Y`, `LeftShoulder`, `RightShoulder`,
-  `LeftTrigger`, `RightTrigger`, `Back`, `Start`, `LeftThumb`, `RightThumb`, `Guide`.
+  `LeftTrigger`, `RightTrigger`, `Back`, `Start`, `LeftThumb`, `RightThumb`, `Guide`, y el stick izquierdo al tope:
+  `LeftStickUp`, `LeftStickDown`, `LeftStickLeft`, `LeftStickRight`.
+- **SOCD** (dos direcciones opuestas a la vez), por eje: `Neutral` (ninguna), `LastWins` (gana la última),
+  `NegativePriority` (gana izquierda/abajo) o `PositivePriority` (gana derecha/arriba). Estilo Hitbox:
+  horizontal `Neutral` y vertical `PositivePriority`.
+- **`directionsOutput`**: a dónde van las direcciones ya resueltas por SOCD. Algunos juegos o menús solo leen
+  el stick; con `Both` funciona en los dos casos. Si no se escribe, `DPad`.
 - Una tecla solo puede tener un botón; un botón sí puede tener varias teclas.
 - Si un perfil tiene errores, el prototipo los muestra al arrancar y lo ignora.
 
@@ -177,6 +193,7 @@ KControl.sln
 │   ├── KControl.Output/    ViGEm: mandos virtuales.
 │   └── KControl.UI/        WPF.
 ├── tests/KControl.Core.Tests/
+├── .github/workflows/ci.yml    CI (build + tests en Windows)
 ├── tools/KControl.Prototype/   Consola para las Fases 1–3.
 └── lib/interception/x64/       interception.dll (no versionada)
 ```
