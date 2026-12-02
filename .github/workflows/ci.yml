@@ -1,0 +1,46 @@
+# CI: compila toda la solución y corre los tests de Core en Windows (WPF solo compila en Windows sin
+# EnableWindowsTargeting). No hace falta instalar Interception ni ViGEmBus: los tests son de Core (lógica
+# pura) y interception.dll solo se copia si existe en lib\ (ver KControl.Input.csproj).
+name: CI
+
+on:
+  push:
+    branches: [main, mejoras]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore KControl.sln
+
+      - name: Build
+        run: dotnet build KControl.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/KControl.Core.Tests -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      - name: Subir resultados de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
