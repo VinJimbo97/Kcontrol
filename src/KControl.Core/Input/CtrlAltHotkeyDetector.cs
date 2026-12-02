@@ -51,6 +51,15 @@ public sealed class CtrlAltHotkeyDetector
     /// <summary>Texto para mostrar al usuario, p. ej. "Ctrl + Alt + Esc".</summary>
     public string Description => $"Ctrl + Alt + {KeyCodes.GetName(_triggerKey)}";
 
+    /// <summary>
+    /// Olvida los Ctrl/Alt mantenidos de un teclado que se desconectó (su "soltó" ya no llegará).
+    /// Sin esto, un Ctrl pulsado al desenchufar haría que Alt+Esc solo dispare el pánico.
+    /// </summary>
+    public void ForgetDevice(int deviceId)
+    {
+        if (deviceId > 0 && deviceId < _mods.Length) _mods[deviceId] = Mods.None;
+    }
+
     /// <summary>Devuelve true si este evento completa el atajo.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public bool Process(in KeyEvent keyEvent)

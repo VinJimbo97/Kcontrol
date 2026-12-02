@@ -160,6 +160,13 @@ public sealed class KControlEngine : IDisposable
         }
 
         var changes = DeviceReconciler.Reconcile(players, _lastDevices, devices);
+
+        // Teclados que desaparecieron (o cuyo número ahora es de OTRO teclado): sus teclas mantenidas
+        // nunca recibirán el "soltó". Se olvidan, sean de un jugador o no (ver InputRouter.ForgetDevice).
+        foreach (var gone in DeviceReconciler.RemovedDevices(_lastDevices, devices))
+        {
+            _router.ForgetDevice(gone);
+        }
         _lastDevices = devices;
 
         foreach (var change in changes)
@@ -167,7 +174,7 @@ public sealed class KControlEngine : IDisposable
             switch (change.Kind)
             {
                 case PlayerDeviceChangeKind.Disconnected:
-                    _router.Unassign(change.DeviceId); // suelta los botones de su mando
+                    _router.ForgetDevice(change.DeviceId); // suelta los botones de su mando y olvida sus teclas
                     _playerDevice[change.Slot] = null;
                     Log.Info($"Jugador {change.Slot + 1}: teclado {change.DeviceId} desconectado.");
                     break;

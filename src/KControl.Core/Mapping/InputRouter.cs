@@ -172,6 +172,27 @@ public sealed class InputRouter
         }
     }
 
+    /// <summary>
+    /// El teclado se DESCONECTÓ: quita su perfil (como <see cref="Unassign"/>) y además olvida sus teclas
+    /// y modificadores mantenidos, cuyas liberaciones ya no llegarán. No usar para "Quitar teclado" con el
+    /// teclado enchufado: ahí las liberaciones pendientes deben seguir bloqueadas (teclas pegadas).
+    /// </summary>
+    public void ForgetDevice(int deviceId)
+    {
+        ValidateDevice(deviceId);
+        lock (_sync)
+        {
+            _slots[deviceId]?.ReleaseAll();
+            _slots[deviceId] = null;
+            _reserved[deviceId] = false;
+            _blocker.SetBlocked(deviceId, false);
+            _blocker.ResetShortcutModifiers(deviceId);
+            _blocker.ForgetDevice(deviceId);
+            _panic.ForgetDevice(deviceId);
+            _gameModeToggle.ForgetDevice(deviceId);
+        }
+    }
+
     /// <summary>Procesa una tecla. Solo desde el hilo de input.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public InputDecision Process(in KeyEvent keyEvent, out RouteResult result)

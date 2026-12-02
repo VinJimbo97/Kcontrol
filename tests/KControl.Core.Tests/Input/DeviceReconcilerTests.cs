@@ -135,4 +135,13 @@ public class DeviceReconcilerTests
         Assert.False(DeviceReconciler.SameDevices(a, [Kb(1, Laptop)]));
         Assert.False(DeviceReconciler.SameDevices(a, [Kb(1, Laptop), Kb(5, Razer)]));
     }
+
+    [Fact]
+    public void RemovedDevices_FindsUnpluggedAndReplacedNumbers()
+    {
+        var removed = DeviceReconciler.RemovedDevices(
+            [Kb(1, Laptop), Kb(5, Usb), Kb(6, Razer)],
+            [Kb(1, Laptop), Kb(6, Usb)]);
+        Assert.Equal([5, 6], removed);
+    }
 }

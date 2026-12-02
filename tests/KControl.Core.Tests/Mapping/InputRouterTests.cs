@@ -419,4 +419,57 @@ public class InputRouterTests
         Assert.Equal(InputDecision.Block, decision);
         Assert.True(router.IsReserved(2));
     }
+
+    [Fact]
+    public void Reconnect_AfterUnpluggingWithKeyHeld_FirstPressMovesController()
+    {
+        // Se mantiene W y se desenchufa el teclado: el "soltó W" nunca llega.
+        var (router, pad1, _) = TwoPlayers();
+        Press(router, Down(1, W));
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadUp));
+
+        router.ForgetDevice(1);
+        Assert.True(pad1.Sent.IsEmpty); // botones soltados
+        Assert.False(router.IsAssigned(1));
+
+        // Vuelve con el mismo número: la primera W es una pulsación NUEVA, no una auto-repetición.
+        router.Assign(1, DefaultProfiles.FightingWasd(), pad1);
+        Assert.Equal(InputDecision.Block, Press(router, Down(1, W)));
+        Assert.True(pad1.Sent.Contains(ControllerButton.DPadUp));
+    }
+
+    [Fact]
+    public void Unassign_WithKeyHeld_StillBlocksItsRelease()
+    {
+        // "Quitar teclado" con el teclado enchufado: la liberación sigue bloqueada (sin teclas pegadas).
+        var (router, _, _) = TwoPlayers();
+        Press(router, Down(1, W));
+        router.Unassign(1);
+        Assert.Equal(InputDecision.Block, Press(router, Up(1, W)));
+    }
+
+    [Fact]
+    public void ForgetDevice_OnKeyboardWithoutProfile_NewKeyboardTypesNormally()
+    {
+        // Un teclado normal se desenchufa con W pulsada y otro ocupa su número: su primera W pasa a Windows.
+        var router = new InputRouter();
+        Press(router, Down(3, W));
+        router.ForgetDevice(3);
+        router.Process(Down(3, W), out var result);
+        Assert.Equal(InputDecision.Pass, Press(router, Up(3, W)));
+        Assert.Equal(RouteResultKind.None, result.Kind);
+    }
+
+    [Fact]
+    public void ForgetDevice_ClearsHeldCtrl_SoAltEscIsNotPanic()
+    {
+        var (router, _, _) = TwoPlayers();
+        Press(router, Down(1, Ctrl)); // Ctrl mantenido al desenchufar
+        router.ForgetDevice(1);
+
+        router.Process(Down(1, Alt), out _);
+        router.Process(Down(1, Esc), out var result);
+        Assert.NotEqual(RouteResultKind.Panic, result.Kind);
+        Assert.True(router.Enabled);
+    }
 }

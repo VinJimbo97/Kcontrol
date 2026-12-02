@@ -117,6 +117,19 @@ public sealed class KeyBlocker
 
     public InputDecision Process(in KeyEvent keyEvent, out bool isRepeat) => Process(keyEvent, forceBlock: false, out isRepeat);
 
+    /// <summary>
+    /// Olvida qué teclas estaban pulsadas en un teclado. Solo para cuando el teclado se DESCONECTÓ:
+    /// sus liberaciones pendientes ya no van a llegar nunca. Si no se olvidaran, al reconectarlo
+    /// (normalmente con el mismo número) la primera pulsación de esas teclas parecería una
+    /// auto-repetición: se bloquearía sin mover el mando.
+    /// </summary>
+    public void ForgetDevice(int deviceId)
+    {
+        ValidateDevice(deviceId);
+        Array.Clear(_held, deviceId * WordsPerDevice, WordsPerDevice);
+        Array.Clear(_heldBlocked, deviceId * WordsPerDevice, WordsPerDevice);
+    }
+
     /// <summary>¿Está esta tecla pulsada ahora mismo en este teclado?</summary>
     public bool IsHeld(int deviceId, ushort keyCode)
     {

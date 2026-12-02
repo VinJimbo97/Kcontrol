@@ -98,6 +98,29 @@ public static class DeviceReconciler
         return changes;
     }
 
+    /// <summary>
+    /// Números de teclado que estaban en <paramref name="previous"/> y ya no están en <paramref name="current"/>,
+    /// o que ahora pertenecen a otro HardwareId (se desenchufó uno y otro ocupó su número).
+    /// </summary>
+    public static IReadOnlyList<int> RemovedDevices(IReadOnlyList<KeyboardDevice> previous, IReadOnlyList<KeyboardDevice> current)
+    {
+        var removed = new List<int>();
+        foreach (var before in previous)
+        {
+            var stillThere = false;
+            foreach (var now in current)
+            {
+                if (now.DeviceId == before.DeviceId && SameHardware(now.HardwareId, before.HardwareId))
+                {
+                    stillThere = true;
+                    break;
+                }
+            }
+            if (!stillThere) removed.Add(before.DeviceId);
+        }
+        return removed;
+    }
+
     /// <summary>¿Cambió la lista de teclados? (para refrescar la UI solo cuando hace falta).</summary>
     public static bool SameDevices(IReadOnlyList<KeyboardDevice> a, IReadOnlyList<KeyboardDevice> b)
     {
