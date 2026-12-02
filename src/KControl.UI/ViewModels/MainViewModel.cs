@@ -506,10 +506,20 @@ public sealed partial class MainViewModel : ObservableObject
                         $"Detalles en {Log.FilePath}";
     }
 
+    private bool _schedulingLogged;
+
+    private void LogInputThreadSchedulingOnce()
+    {
+        if (_schedulingLogged || _engine is null || _engine.InputThreadScheduling.Length == 0) return;
+        _schedulingLogged = true;
+        Log.Info($"Hilo de input: {_engine.InputThreadScheduling}");
+    }
+
     private void OnTimer()
     {
         if (++_timerTicks % 5 == 0) CheckDevices();
         CheckInputErrors();
+        LogInputThreadSchedulingOnce();
 
         if (_latencyDirty)
         {

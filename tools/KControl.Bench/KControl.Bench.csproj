@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\KControl.Core\KControl.Core.csproj" />
     <ProjectReference Include="..\..\src\KControl.Output\KControl.Output.csproj" />
+    <ProjectReference Include="..\..\src\KControl.Input\KControl.Input.csproj" />
   </ItemGroup>
 
 </Project>

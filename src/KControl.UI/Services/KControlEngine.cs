@@ -140,6 +140,9 @@ public sealed class KControlEngine : IDisposable
 
     public Exception? LastInputError => _source.LastHandlerError;
 
+    /// <summary>Prioridad que consiguió el hilo de input (vacío hasta que arranca).</summary>
+    public string InputThreadScheduling => _source.SchedulingInfo;
+
     /// <summary>Errores del hilo de input hasta ahora (cada uno dejó pasar su tecla a Windows).</summary>
     public int InputErrorCount => _source.HandlerErrorCount;
 

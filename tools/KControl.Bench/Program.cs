@@ -7,6 +7,7 @@
 //
 // Uso:  dotnet run -c Release --project tools/KControl.Bench            (prioridad como la app)
 //       dotnet run -c Release --project tools/KControl.Bench -- --normal (prioridad normal, para comparar)
+//       dotnet run -c Release --project tools/KControl.Bench -- --old-priority (proceso High, como antes)
 // No toca los teclados (no usa Interception). Crea un mando virtual unos segundos.
 
 using System.Diagnostics;
@@ -26,12 +27,19 @@ Console.ResetColor();
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
-// Mismas condiciones que la app: proceso en prioridad Alta, hilo en Highest (como el hilo de input).
-var lowLatency = args.Contains("--normal") ? "prioridad normal" : "prioridad como la app";
-if (!args.Contains("--normal"))
+// Mismas condiciones que la app: proceso Normal y el hilo que mide en TIME_CRITICAL + MMCSS (como el de input).
+// --old-priority: como la app antes (proceso en Alta, hilo en Highest), para comparar.
+var lowLatency = args.Contains("--normal") ? "prioridad normal"
+    : args.Contains("--old-priority") ? "prioridad antigua (proceso High)" : "prioridad como la app";
+if (args.Contains("--old-priority"))
 {
     Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.High;
     Thread.CurrentThread.Priority = ThreadPriority.Highest;
+}
+else if (!args.Contains("--normal"))
+{
+    KControl.Input.Windows.ThreadScheduling.SetCurrentThreadTimeCritical();
+    KControl.Input.Windows.ThreadScheduling.JoinGamesTask();
 }
 
 Console.WriteLine($"KControl · Bench   ({lowLatency}) · .NET {Environment.Version} · Stopwatch {Stopwatch.Frequency / 1_000_000.0:F0} MHz");

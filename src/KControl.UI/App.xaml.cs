@@ -116,23 +116,15 @@ public partial class App : Application
         // 1. Que Windows no nos ralentice al estar en segundo plano / en la bandeja (EcoQoS).
         var throttlingOff = KControl.Input.Windows.PowerThrottling.DisableForCurrentProcess();
 
-        // 2. Prioridad del proceso "Alta": combinada con la prioridad "Highest" del hilo de input,
-        //    el planificador de Windows lo atiende antes que a casi cualquier otra cosa cuando llega
-        //    una tecla. Es seguro porque ese hilo pasa casi todo el tiempo DORMIDO esperando al driver.
-        try
-        {
-            System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.High;
-        }
-        catch (System.ComponentModel.Win32Exception ex)
-        {
-            Log.Error("No se pudo subir la prioridad del proceso", ex);
-        }
+        // 2. Prioridad: el proceso se queda en "Normal". Solo el hilo de input sube a TIME_CRITICAL (+ MMCSS),
+        //    ver KControl.Input.Windows.ThreadScheduling. Con el proceso entero en "Alta" también subían el hilo
+        //    de la UI y los del GC, que le quitan CPU al juego sin ganar nada en latencia.
 
         // 3. Recolector de basura en modo "baja latencia sostenida": evita las pausas largas (bloqueantes)
         //    de la generación 2. Una pausa del GC congela TODOS los hilos .NET, también el de input.
         System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
 
-        Log.Info($"Baja latencia: power throttling desactivado={throttlingOff}, prioridad=High, GC=SustainedLowLatency.");
+        Log.Info($"Baja latencia: power throttling desactivado={throttlingOff}, proceso=Normal (hilo de input TIME_CRITICAL), GC=SustainedLowLatency.");
     }
 
     private void UpdateStateVisuals(AppState state)

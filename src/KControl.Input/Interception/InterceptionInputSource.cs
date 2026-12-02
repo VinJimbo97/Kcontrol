@@ -69,6 +69,9 @@ public sealed unsafe class InterceptionInputSource : IInputSource
 
     public bool IsRunning => _running;
 
+    /// <summary>Qué consiguió el hilo de input al arrancar (para el log): prioridad TIME_CRITICAL y MMCSS.</summary>
+    public string SchedulingInfo { get; private set; } = "";
+
     public IReadOnlyList<KeyboardDevice> GetKeyboards()
     {
         ObjectDisposedException.ThrowIf(_context.IsClosed, this);
@@ -146,6 +149,11 @@ public sealed unsafe class InterceptionInputSource : IInputSource
         // Que Windows no ralentice este hilo aunque la app esté en segundo plano (ver PowerThrottling).
         Windows.PowerThrottling.DisableForCurrentThread();
 
+        // Prioridad: solo ESTE hilo sube al máximo (ver ThreadScheduling), el resto de la app queda normal.
+        var timeCritical = Windows.ThreadScheduling.SetCurrentThreadTimeCritical();
+        var mmcss = Windows.ThreadScheduling.JoinGamesTask();
+        SchedulingInfo = $"prioridad TIME_CRITICAL={timeCritical}, MMCSS Games={mmcss != 0}";
+
         // Los métodos P/Invoke también se compilan (JIT) en su primera llamada, que sería la primera tecla.
         // PrepareMethod fuerza esa compilación AHORA, sin llamarlos (no toca el driver).
         foreach (var name in (string[])[nameof(InterceptionNative.Receive), nameof(InterceptionNative.Send), nameof(InterceptionNative.WaitWithTimeout)])
@@ -198,6 +206,7 @@ public sealed unsafe class InterceptionInputSource : IInputSource
             catch (ObjectDisposedException)
             {
             }
+            Windows.ThreadScheduling.LeaveTask(mmcss);
             _running = false;
         }
     }
