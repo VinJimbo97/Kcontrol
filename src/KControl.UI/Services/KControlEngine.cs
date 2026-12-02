@@ -239,6 +239,24 @@ public sealed class KControlEngine : IDisposable
         var errors = ProfileValidator.Validate(profile);
         if (errors.Count > 0) throw new ProfileValidationException(profile.Name, errors);
 
+        // Conectar el mando también ANTES de quitarle el teclado a nadie: si ViGEm falla (driver ocupado,
+        // ya hay 4 mandos...), la excepción sale y los demás jugadores quedan intactos.
+        if (!_padConnected[slot])
+        {
+            try
+            {
+                _pads[slot].Connect();
+            }
+            catch
+            {
+                // Un mando cuyo Connect falló puede quedar a medias: se cambia por uno nuevo para reintentar.
+                _pads[slot].Dispose();
+                _pads[slot] = _host.CreateXbox360Controller();
+                throw;
+            }
+            _padConnected[slot] = true;
+        }
+
         for (var other = 0; other < MaxPlayers; other++)
         {
             if (other != slot && _playerDevice[other] == deviceId) UnassignPlayer(other);
@@ -247,12 +265,6 @@ public sealed class KControlEngine : IDisposable
         if (_playerDevice[slot] is { } previous && previous != deviceId)
         {
             _router.Unassign(previous);
-        }
-
-        if (!_padConnected[slot])
-        {
-            _pads[slot].Connect();
-            _padConnected[slot] = true;
         }
 
         _router.Assign(deviceId, profile, _pads[slot]);
