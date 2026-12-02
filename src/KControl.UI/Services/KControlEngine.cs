@@ -167,6 +167,9 @@ public sealed class KControlEngine : IDisposable
 
     public int? GetPlayerDevice(int slot) => _playerDevice[slot];
 
+    /// <summary>HardwareId del teclado del jugador (también mientras espera reconexión); null si no tiene.</summary>
+    public string? GetPlayerHardwareId(int slot) => _playerHardwareId[slot];
+
     /// <summary>El jugador perdió su teclado (desenchufado) y espera a que vuelva. Su mando sigue conectado.</summary>
     public bool IsWaitingForReconnect(int slot) => _playerDevice[slot] is null && _playerHardwareId[slot] is not null;
 

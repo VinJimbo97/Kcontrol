@@ -29,6 +29,9 @@ public static class AppPaths
 
     public static string ProfilesDirectory => Path.Combine(DataDirectory, "profiles");
 
+    /// <summary>Jugadores de la última sesión (teclado por HardwareId + archivo de perfil).</summary>
+    public static string PlayersFile => Path.Combine(DataDirectory, "players.json");
+
     public static string LogFile => Path.Combine(DataDirectory, "kcontrol.log");
 
     /// <summary>Instaladores de drivers incluidos en el paquete (instalador y portable).</summary>

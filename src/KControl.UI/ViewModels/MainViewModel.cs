@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KControl.Core.Input;
 using KControl.Core.Mapping;
+using KControl.Core.Players;
 using KControl.Core.Profiles;
 using KControl.UI.Services;
 
@@ -66,6 +67,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         ReloadProfiles();
         RefreshKeyboards();
+        RestorePlayers();
 
         // Un solo temporizador para lo "visual": apagar indicadores de actividad y refrescar la latencia.
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -362,6 +364,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         SyncPlayersFromEngine();
+        SavePlayers();
         StatusMessage = $"Teclado {deviceId} → {player.Title} con el perfil «{profile.Name}».";
     }
 
@@ -370,6 +373,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (_engine is null) return;
         _engine.UnassignPlayer(player.Slot);
         SyncPlayersFromEngine();
+        SavePlayers();
         StatusMessage = $"{player.Title} ya no tiene teclado (su mando se desconectó).";
     }
 
@@ -392,12 +396,106 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 return;
             }
+            SavePlayers();
             StatusMessage = $"{player.Title} ahora usa «{profile.Name}».";
         }
         catch (Exception ex)
         {
             Log.Error($"No se pudo aplicar el perfil a {player.Title}", ex);
             StatusMessage = $"No se pudo aplicar el perfil: {ex.Message}";
+        }
+    }
+
+    // ------------------------------------------------------------------ jugadores entre sesiones (players.json)
+
+    // Jugadores guardados que no se pudieron restaurar al arrancar (p. ej. su teclado no estaba enchufado):
+    // se siguen guardando mientras nadie ocupe su slot ni su teclado (ver PlayerRestorer.Merge).
+    private IReadOnlyList<SavedPlayer> _unrestoredPlayers = [];
+
+    // Hasta que se lee players.json no se escribe: si no, el primer ReloadProfiles lo vaciaría.
+    private bool _playersRestored;
+
+    /// <summary>
+    /// Al arrancar: vuelve a asignar a cada jugador su teclado y su perfil de la última sesión, solo si no hay
+    /// ambigüedad (ver <see cref="PlayerRestorer"/>). El resto se asigna a mano como siempre.
+    /// </summary>
+    private void RestorePlayers()
+    {
+        if (_engine is null) return;
+
+        IReadOnlyList<SavedPlayer> saved;
+        try
+        {
+            saved = PlayerStore.Load(AppPaths.PlayersFile);
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error("No se pudo leer players.json (los jugadores se asignan a mano)", ex);
+            _playersRestored = true;
+            return;
+        }
+
+        var restoredSlots = new List<int>();
+        var restores = PlayerRestorer.Resolve(saved, _engine.GetKeyboards(), KControlEngine.MaxPlayers,
+            file => FindValidProfile(file) is not null);
+        foreach (var restore in restores)
+        {
+            var player = Players[restore.Slot];
+            var item = FindValidProfile(restore.ProfileFile)!;
+            try
+            {
+                _engine.AssignPlayer(restore.Slot, restore.DeviceId, item.Profile!);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"No se pudo restaurar el {player.Title} (teclado {restore.DeviceId})", ex);
+                continue;
+            }
+
+            player.SuppressProfileApply = true;
+            player.SelectedProfile = item;
+            player.SuppressProfileApply = false;
+            restoredSlots.Add(restore.Slot);
+            Log.Info($"{player.Title} restaurado: teclado {restore.DeviceId}, perfil {restore.ProfileFile}.");
+        }
+
+        _unrestoredPlayers = saved.Where(p => !restoredSlots.Contains(p.Slot)).ToList();
+        _playersRestored = true;
+        SyncPlayersFromEngine();
+
+        if (restoredSlots.Count > 0)
+        {
+            var names = string.Join(", ", restoredSlots.Select(s => Players[s].Title));
+            StatusMessage = $"Restaurados de la última sesión: {names}.";
+        }
+    }
+
+    private ProfileItemViewModel? FindValidProfile(string fileName) =>
+        ValidProfiles.FirstOrDefault(p => string.Equals(p.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Guarda qué teclado (HardwareId) y qué perfil tiene cada jugador. Se llama tras cada cambio.</summary>
+    private void SavePlayers()
+    {
+        if (_engine is null || !_playersRestored) return;
+
+        var current = new List<SavedPlayer>();
+        foreach (var player in Players)
+        {
+            if (_engine.GetPlayerHardwareId(player.Slot) is { } hardwareId && player.SelectedProfile is { } profile)
+            {
+                current.Add(new SavedPlayer(player.Slot, hardwareId, profile.FileName));
+            }
+        }
+
+        var merged = PlayerRestorer.Merge(current, _unrestoredPlayers);
+        _unrestoredPlayers = merged.Where(p => !current.Contains(p)).ToList();
+        try
+        {
+            PlayerStore.Save(AppPaths.PlayersFile, merged);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("No se pudo guardar players.json", ex);
         }
     }
 
@@ -610,6 +708,7 @@ public sealed partial class MainViewModel : ObservableObject
             player.SelectedProfile = match;
             player.SuppressProfileApply = false;
         }
+        SavePlayers(); // un perfil borrado o renombrado cambia el archivo de algún jugador
 
         var toSelect = selectPath ?? SelectedProfile?.FilePath;
         SelectProfileWithoutConfirm(Profiles.FirstOrDefault(p => p.FilePath == toSelect) ?? Profiles.FirstOrDefault());
