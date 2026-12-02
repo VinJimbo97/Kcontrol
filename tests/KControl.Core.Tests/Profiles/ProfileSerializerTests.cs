@@ -136,4 +136,23 @@ public class ProfileSerializerTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Save_OverwritesAtomically_AndLeavesNoTempFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kcontrol-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(dir, "p.json");
+            ProfileSerializer.Save(DefaultProfiles.FightingWasd("Uno"), path);
+            ProfileSerializer.Save(DefaultProfiles.FightingWasd("Dos"), path);
+
+            Assert.Equal("Dos", ProfileSerializer.Load(path).Name);
+            Assert.Equal(["p.json"], Directory.GetFiles(dir).Select(Path.GetFileName));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 }
